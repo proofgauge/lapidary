@@ -13,7 +13,7 @@ def _soft(mask: np.ndarray) -> np.ndarray:
     return np.clip(mask.astype(np.float32), 0, 1)
 
 
-def vcut_height(mask: np.ndarray, depth: float = 0.12, groove: float = 6.0) -> np.ndarray:
+def vcut_height(mask: np.ndarray, depth: float = 0.145, groove: float = 5.2) -> np.ndarray:
     solid = mask > 0.35
     dist = distance_transform_edt(solid)
     # V profile: deepest along the stroke centreline.
@@ -35,7 +35,7 @@ def clay_impression(mask: np.ndarray, depth: float = 0.10, rim: float = 0.04) ->
     return (depression + raised).astype(np.float32)
 
 
-def stamp_impression(mask: np.ndarray, depth: float = 0.09) -> np.ndarray:
+def stamp_impression(mask: np.ndarray, depth: float = 0.125) -> np.ndarray:
     solid = mask > 0.30
     dist = distance_transform_edt(solid)
     floor = np.clip(dist / 4.0, 0, 1)
@@ -76,7 +76,7 @@ def apply_relief(
             albedo[..., 0] = np.clip(albedo[..., 0] + 0.08 * lip, 0, 1)
             albedo[..., 1] = np.clip(albedo[..., 1] + 0.03 * lip, 0, 1)
         else:
-            albedo *= (1.0 - 0.55 * recess)[..., None]
+            albedo *= (1.0 - 0.62 * recess)[..., None]
             # Fresh cut faces catch a slightly cooler, lighter tone.
             wall = np.clip(np.abs(np.gradient(delta)[0]) + np.abs(np.gradient(delta)[1]), 0, 1)
             albedo = np.clip(albedo + 0.08 * wall[..., None], 0, 1)
@@ -129,7 +129,7 @@ def render_inscribed(
         height,
         light_azimuth_deg=light_azimuth_deg,
         light_elevation_deg=light_elevation_deg,
-        ambient=0.24 if surface.kind != "clay" else 0.30,
+        ambient=0.28 if surface.kind != "clay" else 0.38,
         specular=0.10 if surface.kind == "stone" else 0.05,
         normal_strength=18.0 if technique == "carve" else 14.0,
     )

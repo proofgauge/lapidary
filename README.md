@@ -20,18 +20,21 @@ Bundled fonts are Noto faces under the SIL Open Font License 1.1. See `src/lapid
 | --- | --- | --- |
 | `egyptian` | Egyptian hieroglyphs | weathered sandstone, V-cut |
 | `cuneiform` | Sumero-Akkadian cuneiform | baked clay, reed-stylus impression |
+| `old_persian` | Old Persian cuneiform | limestone |
 | `runic` | Elder Futhark | dark granite, carved |
 | `greek` | Polytonic and epigraphic Greek | marble or parchment |
 | `latin` | Roman lapidary capitals | marble, V-cut |
 | `phoenician` | Phoenician | limestone |
 | `aramaic` | Imperial Aramaic | papyrus ink |
+| `brahmi` | Ashokan Brahmi | sandstone |
 | `linear_a` | Linear A (undeciphered) | Minoan clay |
-| `phaistos` | Phaistos Disc (undeciphered) | terracotta stamp |
+| `linear_b` | Linear B | clay |
+| `phaistos` | Phaistos Disc (undeciphered) | terracotta stamp, spiral layout |
 | `cypriot` | Cypriot syllabary | limestone |
 | `rongorongo` | Rongorongo vector signs (undeciphered) | wood |
 | `indus` | Indus-style vector signs (undeciphered) | steatite |
 
-Every Unicode preset is checked for missing glyphs. Undeciphered scripts are labelled as undeciphered; Linear A `KU-RO` is glossed only as the conventional accounting term “total”.
+Every Unicode preset is checked for missing glyphs. Brahmi is drawn as shaped text, so vowel signs join their consonants. Undeciphered scripts are labelled as undeciphered; Linear A `KU-RO` is glossed only as the conventional accounting term “total”.
 
 ## CLI
 
@@ -43,38 +46,52 @@ lapidary fonts-check
 # Still inscription
 lapidary render --script egyptian --preset ankh-wedja-seneb --out blessing.png
 lapidary render --script cuneiform --preset shulgi-bagara --surface clay --out tablet.png
-lapidary render --script linear_a --preset ht13 --out ht13.png
+lapidary render --script old_persian --preset darius-king --out darius.png
+lapidary render --script linear_b --preset potnia-athana --out linear-b.png
+lapidary render --script brahmi --preset devanampiya --out ashoka.png
 lapidary render --script phaistos --preset phaistos-side-a --out disc.png
+
+# Royal cartouche, horizontal or vertical
+lapidary render --script egyptian --text "𓇳𓎟𓁦" --cartouche --orient horizontal --out cartouche.png
+lapidary render --script egyptian --preset ankh-wedja-seneb --cartouche --orient vertical --out cartouche-v.png
+
+# Rosetta-style trilingual stele
+lapidary stele --out stele.png --surface granodiorite
 
 # Fast preview
 lapidary render --script runic --preset ek-erilaz --preview --out preview.png
 
 # Composite onto a photo with a destination quad
-lapidary render --script greek --preset gnothi-seauton \
-  --background wall.jpg --quad 120,80,900,90,880,640,110,630 --out wall.png
+lapidary render --script greek --preset greek-ink --technique ink --surface notebook \
+  --background page.jpg --quad 120,80,900,90,880,640,110,630 --out page-inscribed.png
 
-# Animated reveal and raking-light sweep
-lapidary video --script cuneiform --preset shulgi-bagara --fps 24 --seconds 3 --out reveal.mp4
+# Torchlight sweep and stroke-by-stroke reveal
+lapidary animate --script egyptian --preset ankh-wedja-seneb --mode torch --fps 24 --seconds 3 --out torch.mp4
+lapidary animate --script cuneiform --preset shulgi-bagara --mode reveal --fps 12 --out reveal.mp4
+lapidary video --script cuneiform --preset shulgi-bagara --fps 24 --seconds 3 --out sweep.mp4
 
 # Print-ready 300 DPI PNG and vector SVG
 lapidary export-print --script latin --preset spqr --png spqr-300dpi.png --svg spqr.svg --dpi 300
 
-# 3D-printable watertight tablet
-lapidary export-stl --script cuneiform --preset shulgi-bagara \
-  --export-stl tablet.stl --obj tablet.obj \
-  --width-mm 120 --height-mm 90 --thickness-mm 8 --depth-mm 1.6 --mode engrave
+# 3D-printable watertight meshes
+lapidary export-stl --script cuneiform --preset shulgi-bagara --shape plaque --hanging-hole \
+  --export-stl tablet.stl --width-mm 120 --height-mm 90 --thickness-mm 8 --depth-mm 1.6
+lapidary export-stl --script phaistos --preset phaistos-side-a --shape disc \
+  --export-stl disc.stl --diameter-mm 90 --thickness-mm 7
+lapidary export-stl --script cuneiform --preset shulgi-bagara --shape cylinder-seal \
+  --export-stl seal.stl --radius-mm 12 --length-mm 28
 ```
 
-`--mode raised` lifts the signs instead of cutting them in. `--bevel-mm` chamfers the tablet rim. Meshes are closed solids intended for Bambu Studio, PrusaSlicer, or Cura.
+`--mode raised` lifts the signs instead of cutting them in. `--bevel-mm` chamfers a plaque rim. `--hanging-hole` opens a through-hole near the top of a plaque. Meshes are closed solids intended for Bambu Studio, PrusaSlicer, or Cura.
 
-FPS choices: 4, 8, 12, 24, 30, 60.
+Animate and video FPS choices: 4, 8, 12, 24, 30, 60. `--mode` for `animate` is `torch`, `reveal`, or `both`.
 
 ## Library
 
 ```python
 from lapidary import RenderRequest, render_still
 
-result = render_still(RenderRequest(script="egyptian", preset="nebmaatre"))
+result = render_still(RenderRequest(script="egyptian", text="𓇳𓎟𓁦", cartouche=True))
 print(result.transliteration, result.gloss_en, result.gloss_ja)
 ```
 

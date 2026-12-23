@@ -7,11 +7,12 @@ import sys
 
 from lapidary.catalog import get_preset, list_presets, list_scripts
 from lapidary.fonts import FONT_FILES, font_path, looks_like_tofu, missing_glyphs
-from lapidary.mesh import heightfield_mesh, is_watertight, write_obj, write_stl
+from lapidary.mesh import is_watertight, write_obj, write_stl
 from lapidary.perspective import save_rgb
 from lapidary.pipeline import RenderRequest, render_still
 from lapidary.printexport import save_print_png, write_svg
 from lapidary.proof import write_proofs
+from lapidary.shapes import build_shape
 from lapidary.video import ALLOWED_FPS, render_video
 
 
@@ -19,7 +20,7 @@ def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--script", required=True, help="Script id, e.g. egyptian, cuneiform, linear_a")
     parser.add_argument("--preset", help="Scholarly preset id")
     parser.add_argument("--text", help="Override inscription text")
-    parser.add_argument("--surface", help="sandstone, clay, parchment, notebook, ...")
+    parser.add_argument("--surface", help="sandstone, clay, parchment, notebook, granodiorite, ...")
     parser.add_argument("--technique", choices=["carve", "impress", "stamp", "ink"])
     parser.add_argument("--width", type=int, default=960)
     parser.add_argument("--height", type=int, default=720)
@@ -29,6 +30,9 @@ def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--background", help="Photo or frame to composite onto")
     parser.add_argument("--quad", help="Destination quad x1,y1,x2,y2,x3,y3,x4,y4")
     parser.add_argument("--preview", action="store_true", help="Fast low-resolution preview")
+    parser.add_argument("--cartouche", action="store_true", help="Wrap the text in a royal cartouche")
+    parser.add_argument("--orient", choices=["horizontal", "vertical"], default="horizontal")
+    parser.add_argument("--layout", choices=["lines", "spiral", "cartouche", "stele"])
 
 
 def _request_from_args(args: argparse.Namespace) -> RenderRequest:
@@ -46,6 +50,9 @@ def _request_from_args(args: argparse.Namespace) -> RenderRequest:
         background=args.background,
         quad=args.quad,
         preview=args.preview,
+        cartouche=args.cartouche,
+        orient=args.orient,
+        layout=args.layout,
     )
 
 
@@ -69,6 +76,21 @@ def build_parser() -> argparse.ArgumentParser:
     video.add_argument("--no-reveal", action="store_true")
     video.add_argument("--no-light-sweep", action="store_true")
 
+    animate = sub.add_parser("animate", help="Torchlight sweep and/or stroke-by-stroke reveal")
+    _add_render_flags(animate)
+    animate.add_argument("--out", required=True)
+    animate.add_argument("--fps", type=int, default=24, choices=sorted(ALLOWED_FPS))
+    animate.add_argument("--seconds", type=float, default=3.0)
+    animate.add_argument("--mode", choices=["torch", "reveal", "both"], default="both")
+
+    stele = sub.add_parser("stele", help="Render a Rosetta-style trilingual stele")
+    stele.add_argument("--out", required=True)
+    stele.add_argument("--width", type=int, default=720)
+    stele.add_argument("--height", type=int, default=1080)
+    stele.add_argument("--surface", default="granodiorite")
+    stele.add_argument("--seed", type=int, default=19)
+    stele.add_argument("--light", type=float, default=138.0)
+
     export_print = sub.add_parser("export-print", help="Write a 300 DPI PNG and/or vector SVG")
     _add_render_flags(export_print)
     export_print.add_argument("--png", help="Print-ready PNG path")
@@ -77,15 +99,20 @@ def build_parser() -> argparse.ArgumentParser:
     export_print.add_argument("--print-width", type=int, default=2400)
     export_print.add_argument("--print-height", type=int, default=1800)
 
-    export_stl = sub.add_parser("export-stl", help="Write a watertight STL or OBJ relief tablet")
+    export_stl = sub.add_parser("export-stl", help="Write a watertight STL or OBJ relief")
     _add_render_flags(export_stl)
     export_stl.add_argument("--export-stl", dest="stl_path", help="Output STL path")
     export_stl.add_argument("--obj", help="Optional OBJ path")
+    export_stl.add_argument("--shape", choices=["plaque", "disc", "cylinder-seal"], default="plaque")
     export_stl.add_argument("--width-mm", type=float, default=120.0)
     export_stl.add_argument("--height-mm", type=float, default=90.0)
     export_stl.add_argument("--thickness-mm", type=float, default=8.0)
     export_stl.add_argument("--depth-mm", type=float, default=1.6)
     export_stl.add_argument("--bevel-mm", type=float, default=1.2)
+    export_stl.add_argument("--diameter-mm", type=float, default=90.0)
+    export_stl.add_argument("--radius-mm", type=float, default=12.0)
+    export_stl.add_argument("--length-mm", type=float, default=28.0)
+    export_stl.add_argument("--hanging-hole", action="store_true")
     export_stl.add_argument("--mode", choices=["engrave", "raised"], default="engrave")
     export_stl.add_argument("--mesh-cols", type=int, default=160)
     export_stl.add_argument("--mesh-rows", type=int, default=120)
@@ -99,6 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     proof = sub.add_parser("proof", help="Write museum proof sheets")
     proof.add_argument("--out-dir", required=True)
+    proof.add_argument("--v2", action="store_true", help="Write the v2 pinnacle proof sheets")
 
     return parser
 
@@ -123,12 +151,10 @@ def cmd_fonts_check(script: str | None) -> int:
         print(f"font {key}: {path.name}")
     failures = 0
     for preset in list_presets(script):
-        info_key = None
-        missing = missing_glyphs(preset.text, info_key)
-        # Vector-only scripts use token ids, not Unicode glyphs.
         if preset.script in {"rongorongo", "indus"}:
             print(f"ok  {preset.id} (vector signs)")
             continue
+        missing = missing_glyphs(preset.text)
         tofu = [ch for ch in preset.text if looks_like_tofu(ch)]
         if missing or tofu:
             failures += 1
@@ -136,6 +162,32 @@ def cmd_fonts_check(script: str | None) -> int:
         else:
             print(f"ok  {preset.id}")
     return 1 if failures else 0
+
+
+def _write_mesh(args: argparse.Namespace, height) -> None:
+    kwargs = {
+        "width_mm": args.width_mm,
+        "height_mm": args.height_mm,
+        "thickness_mm": args.thickness_mm,
+        "depth_mm": args.depth_mm,
+        "mode": args.mode,
+        "bevel_mm": args.bevel_mm,
+        "mesh_cols": args.mesh_cols,
+        "mesh_rows": args.mesh_rows,
+        "hanging_hole": args.hanging_hole,
+        "diameter_mm": args.diameter_mm,
+        "radius_mm": args.radius_mm,
+        "length_mm": args.length_mm,
+    }
+    mesh = build_shape(args.shape, height, **kwargs)
+    if not is_watertight(mesh):
+        raise RuntimeError("Generated mesh is not watertight")
+    if args.stl_path:
+        write_stl(args.stl_path, mesh)
+        print(args.stl_path)
+    if args.obj:
+        write_obj(args.obj, mesh)
+        print(args.obj)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -149,9 +201,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "fonts-check":
             return cmd_fonts_check(args.script)
         if args.command == "proof":
-            paths = write_proofs(args.out_dir)
+            paths = write_proofs(args.out_dir, v2=args.v2)
             for path in paths:
                 print(path)
+            return 0
+        if args.command == "stele":
+            result = render_still(
+                RenderRequest(
+                    script="egyptian",
+                    layout="stele",
+                    surface=args.surface,
+                    width=args.width,
+                    height=args.height,
+                    seed=args.seed,
+                    light_azimuth=args.light,
+                )
+            )
+            save_rgb(args.out, result.rgb)
+            print(args.out)
             return 0
         if args.command == "render":
             result = render_still(_request_from_args(args))
@@ -172,6 +239,20 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(path)
             return 0
+        if args.command == "animate":
+            mode = args.mode
+            path = render_video(
+                _request_from_args(args),
+                args.out,
+                fps=args.fps,
+                seconds=args.seconds,
+                reveal=mode in {"reveal", "both"},
+                light_sweep=mode in {"torch", "both"},
+                torch=mode in {"torch", "both"},
+                pan=False,
+            )
+            print(path)
+            return 0
         if args.command == "export-print":
             if not args.png and not args.svg:
                 parser.error("export-print needs --png and/or --svg")
@@ -187,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
                 write_svg(
                     args.svg,
                     result.text,
-                    result.script,
+                    result.script if result.script != "stele" else "latin",
                     title=preset.title if preset else result.script,
                     transliteration=result.transliteration,
                     gloss=result.gloss_en,
@@ -195,29 +276,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(args.svg)
             return 0
         if args.command == "export-stl":
-            stl_path = args.stl_path
-            if not stl_path and not args.obj:
+            if not args.stl_path and not args.obj:
                 parser.error("export-stl needs --export-stl and/or --obj")
             result = render_still(_request_from_args(args))
-            mesh = heightfield_mesh(
-                result.height,
-                width_mm=args.width_mm,
-                height_mm=args.height_mm,
-                thickness_mm=args.thickness_mm,
-                depth_mm=args.depth_mm,
-                mode=args.mode,
-                bevel_mm=args.bevel_mm,
-                mesh_cols=args.mesh_cols,
-                mesh_rows=args.mesh_rows,
-            )
-            if not is_watertight(mesh):
-                raise RuntimeError("Generated mesh is not watertight")
-            if stl_path:
-                write_stl(stl_path, mesh)
-                print(stl_path)
-            if args.obj:
-                write_obj(args.obj, mesh)
-                print(args.obj)
+            _write_mesh(args, result.height)
             return 0
     except Exception as exc:  # noqa: BLE001 - CLI boundary
         print(f"lapidary: {exc}", file=sys.stderr)

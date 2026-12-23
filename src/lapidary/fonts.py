@@ -22,6 +22,8 @@ FONT_FILES = {
     "phoenician": "NotoSansPhoenician-Regular.ttf",
     "aramaic": "NotoSansImperialAramaic-Regular.ttf",
     "cypriot": "NotoSansCypriot-Regular.ttf",
+    "old_persian": "NotoSansOldPersian-Regular.ttf",
+    "brahmi": "NotoSansBrahmi-Regular.ttf",
     "serif": "NotoSerif-Regular.ttf",
     "sans": "NotoSans-Regular.ttf",
 }
@@ -42,6 +44,8 @@ FALLBACK_ORDER = (
     "phoenician",
     "aramaic",
     "cypriot",
+    "old_persian",
+    "brahmi",
     "serif",
     "sans",
 )

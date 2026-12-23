@@ -41,6 +41,8 @@ def make_surface(name: str, width: int, height: int, seed: int = 7) -> Surface:
         "notebook": _notebook,
         "wood": _wood,
         "steatite": _steatite,
+        "granodiorite": _granodiorite,
+        "basalt": _basalt,
     }
     if name not in makers:
         known = ", ".join(makers)
@@ -122,14 +124,18 @@ def _minoan_clay(w: int, h: int, seed: int) -> Surface:
 
 
 def _terracotta(w: int, h: int, seed: int) -> Surface:
-    surf = _clay_base(w, h, seed, (0.74, 0.42, 0.28), "terracotta")
-    # Disc edge darkening.
+    surf = _clay_base(w, h, seed, (0.86, 0.54, 0.36), "terracotta")
+    # Fired disc: warm body, gently darkened rim, darker surround outside the medallion.
     yy, xx = np.mgrid[0:h, 0:w]
-    cy, cx = h / 2, w / 2
-    r = np.hypot((yy - cy) / (h * 0.48), (xx - cx) / (w * 0.48))
-    edge = np.clip((r - 0.86) / 0.14, 0, 1)
-    surf.albedo *= (1.0 - 0.35 * edge)[..., None]
-    surf.height -= 0.15 * edge
+    cy, cx = h / 2.0, w / 2.0
+    r = np.hypot((yy - cy) / (min(h, w) * 0.48), (xx - cx) / (min(h, w) * 0.48))
+    edge = np.clip((r - 0.88) / 0.12, 0, 1)
+    outside = np.clip((r - 1.02) / 0.08, 0, 1)
+    surf.albedo *= (1.0 - 0.16 * edge)[..., None]
+    surf.albedo = surf.albedo * (1.0 - outside)[..., None] + np.array([0.22, 0.14, 0.10], dtype=np.float32) * outside[
+        ..., None
+    ]
+    surf.height -= 0.08 * edge + 0.22 * outside
     return surf
 
 
@@ -192,6 +198,32 @@ def _steatite(w: int, h: int, seed: int) -> Surface:
     albedo = _rgb(h, w, (0.55, 0.56, 0.50))
     albedo *= (0.88 + 0.16 * grain)[..., None]
     return Surface("steatite", np.clip(albedo, 0, 1), height.astype(np.float32), 0.4 + 0.2 * grain, "stone")
+
+
+def _granodiorite(w: int, h: int, seed: int) -> Surface:
+    grain = fbm(h, w, seed, octaves=5, scale=34)
+    speck = fbm(h, w, seed + 4, octaves=3, scale=11)
+    crystal = fbm(h, w, seed + 7, octaves=2, scale=7)
+    height = 0.22 * grain + 0.08 * speck
+    albedo = _rgb(h, w, (0.46, 0.45, 0.43))
+    albedo[..., 0] *= 0.90 + 0.16 * grain
+    albedo[..., 1] *= 0.90 + 0.14 * speck
+    albedo[..., 2] *= 0.88 + 0.12 * crystal
+    # Sparse feldspar and hornblende crystals, kept small so carving stays legible.
+    rng = np.random.default_rng(seed + 11)
+    fleck = rng.random((h, w)) > 0.985
+    albedo[fleck] = np.array([0.72, 0.66, 0.58], dtype=np.float32)
+    dark = rng.random((h, w)) > 0.988
+    albedo[dark] = np.array([0.22, 0.22, 0.23], dtype=np.float32)
+    return Surface("granodiorite", np.clip(albedo, 0, 1), height.astype(np.float32), 0.46 + 0.18 * grain, "stone")
+
+
+def _basalt(w: int, h: int, seed: int) -> Surface:
+    grain = fbm(h, w, seed, octaves=4, scale=18)
+    height = 0.22 * grain
+    albedo = _rgb(h, w, (0.16, 0.16, 0.17))
+    albedo *= (0.85 + 0.25 * grain)[..., None]
+    return Surface("basalt", np.clip(albedo, 0, 1), height.astype(np.float32), 0.4 + 0.15 * grain, "stone")
 
 
 def paper_fiber(surface: Surface) -> np.ndarray:

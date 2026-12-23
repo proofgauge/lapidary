@@ -13,8 +13,8 @@ from scipy.ndimage import distance_transform_edt
 
 from lapidary.inscribe import render_inscribed
 from lapidary.materials import make_surface
-from lapidary.perspective import save_rgb
-from lapidary.pipeline import RenderRequest, _choose, build_mask
+from lapidary.perspective import load_rgb, parse_quad, save_rgb, warp_onto
+from lapidary.pipeline import RenderRequest, _choose, build_mask, render_still
 
 ALLOWED_FPS = {4, 8, 12, 24, 30, 60}
 
@@ -42,6 +42,7 @@ def render_video(
     reveal: bool = True,
     light_sweep: bool = True,
     pan: bool = True,
+    torch: bool = False,
 ) -> Path:
     if fps not in ALLOWED_FPS:
         raise ValueError(f"FPS must be one of {sorted(ALLOWED_FPS)}")
@@ -51,28 +52,62 @@ def render_video(
         request.width = min(request.width, 480)
         request.height = min(request.height, 360)
         seconds = min(seconds, 1.5)
-    info, preset, text, technique, surface_name = _choose(request)
-    surface = make_surface(surface_name, request.width, request.height, seed=request.seed)
-    mask = build_mask(request, text, info, preset)
+    stele = request.layout == "stele"
+    if stele:
+        still = render_still(request)
+        surface = make_surface(still.surface, request.width, request.height, seed=request.seed)
+        mask = still.mask
+        technique = "carve"
+    else:
+        info, preset, text, technique, surface_name = _choose(request)
+        surface = make_surface(surface_name, request.width, request.height, seed=request.seed)
+        mask = build_mask(request, text, info, preset)
     frames = max(2, int(round(fps * seconds)))
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    background = load_rgb(request.background) if request.background and request.quad else None
+    quad = parse_quad(request.quad) if background is not None and request.quad else None
     with tempfile.TemporaryDirectory(prefix="lapidary-frames-") as tmp:
         tmp_dir = Path(tmp)
         for i in range(frames):
             t = i / (frames - 1)
             azimuth = request.light_azimuth
-            if light_sweep:
-                azimuth = 205.0 - 150.0 * t
+            elevation = request.light_elevation
+            if light_sweep or torch:
+                azimuth = 210.0 - 160.0 * t
+                elevation = 16.0 + 6.0 * np.sin(np.pi * t)
             frame_mask = reveal_mask(mask, t) if reveal else mask
-            rgb, _height = render_inscribed(
-                surface,
-                frame_mask,
-                technique,
-                light_azimuth_deg=azimuth,
-                light_elevation_deg=request.light_elevation,
-            )
-            if pan:
+            if stele:
+                frame_req = RenderRequest(
+                    script=request.script,
+                    layout="stele",
+                    surface=request.surface,
+                    width=request.width,
+                    height=request.height,
+                    seed=request.seed,
+                    light_azimuth=azimuth,
+                    light_elevation=elevation,
+                )
+                still = render_still(frame_req)
+                rgb = still.rgb
+                if reveal:
+                    rgb = rgb * (0.35 + 0.65 * frame_mask[..., None]) + surface.albedo * (
+                        0.65 * (1.0 - frame_mask[..., None])
+                    )
+                    rgb = np.clip(rgb, 0, 1)
+            else:
+                rgb, _height = render_inscribed(
+                    surface,
+                    frame_mask,
+                    technique,
+                    light_azimuth_deg=azimuth,
+                    light_elevation_deg=elevation,
+                )
+            if torch:
+                rgb = _torch_spot(rgb, t)
+            if background is not None and quad is not None:
+                rgb = warp_onto(rgb, background, quad, mask=frame_mask, technique=technique)
+            elif pan:
                 rgb = _pan(rgb, t)
             save_rgb(str(tmp_dir / f"frame_{i:04d}.png"), rgb)
         cmd = [
@@ -92,6 +127,19 @@ def render_video(
         ]
         subprocess.run(cmd, check=True, capture_output=True)
     return out_path
+
+
+def _torch_spot(rgb: np.ndarray, t: float) -> np.ndarray:
+    """Warm moving pool of light, so groove shadows travel with the flame."""
+    h, w = rgb.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    cx = w * (0.18 + 0.64 * t)
+    cy = h * (0.42 + 0.08 * np.sin(2 * np.pi * t))
+    dist = np.hypot((xx - cx) / (w * 0.42), (yy - cy) / (h * 0.48))
+    pool = np.clip(1.15 - dist, 0.35, 1.15)
+    warm = np.array([1.08, 0.96, 0.78], dtype=np.float32)
+    lit = rgb * pool[..., None] * warm
+    return np.clip(lit, 0, 1).astype(np.float32)
 
 
 def _pan(rgb: np.ndarray, t: float) -> np.ndarray:

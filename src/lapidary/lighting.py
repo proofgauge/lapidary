@@ -80,5 +80,5 @@ def shade(
     lit = ambient + (1.0 - ambient) * ndotl * shadow
     rgb = albedo * (lit * ao)[..., None] + spec[..., None]
     # Mild exposure lift; keep local shadow contrast from the heightfield.
-    rgb = np.clip(rgb * 1.18, 0, 1)
+    rgb = np.clip(rgb * 1.28, 0, 1)
     return rgb.astype(np.float32)
