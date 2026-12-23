@@ -31,6 +31,13 @@ Bundled fonts are Noto faces under the SIL Open Font License 1.1. See `src/lapid
 | `linear_b` | Linear B | clay |
 | `phaistos` | Phaistos Disc (undeciphered) | terracotta stamp, spiral layout |
 | `cypriot` | Cypriot syllabary | limestone |
+| `ugaritic` | Ugaritic alphabetic cuneiform | clay |
+| `ogham` | Ogham | granite standing stone |
+| `old_italic` | Old Italic / Etruscan | limestone |
+| `gothic` | Gothic | parchment |
+| `coptic` | Coptic | papyrus |
+| `old_turkic` | Old Turkic (Orkhon) | granite |
+| `anatolian` | Anatolian Hieroglyphs | basalt |
 | `rongorongo` | Rongorongo vector signs (undeciphered) | wood |
 | `indus` | Indus-style vector signs (undeciphered) | steatite |
 
@@ -42,6 +49,25 @@ Every Unicode preset is checked for missing glyphs. Brahmi is drawn as shaped te
 lapidary list-scripts
 lapidary list-presets --script egyptian
 lapidary fonts-check
+
+# Transliterate English, Romaji, or kana
+lapidary transliterate --script runic --text "LAPIDARY"
+lapidary transliterate --script egyptian --text "クレオパトラ" --json
+lapidary render --script egyptian --text "CLEOPATRA" --transliterate --cartouche --out cleopatra.png
+
+# Leiden lacunae, scale bar, and EpiDoc
+lapidary render --script latin --text "SENATVS [...] POPVLVSQVE" --leiden --scale-bar --width-mm 120 \
+  --epidoc spqr.xml --out lacuna.png
+
+# RTI: eight raking lights, normal map, 16-bit depth
+lapidary rti --script greek --preset gnothi-seauton --out-dir rti/
+
+# Museum rubbing, wet-paper squeeze, and reading direction
+lapidary render --script latin --preset spqr --surface rubbing --out rubbing.png
+lapidary render --script latin --preset spqr --surface squeeze --out squeeze.png
+lapidary render --script phoenician --preset ahiram --direction rtl --out ahiram.png
+lapidary render --script egyptian --preset ankh-wedja-seneb --direction vertical --out columns.png
+lapidary render --script greek --preset bous-greek --direction boustrophedon --out bous.png
 
 # Still inscription
 lapidary render --script egyptian --preset ankh-wedja-seneb --out blessing.png
@@ -98,6 +124,9 @@ print(result.transliteration, result.gloss_en, result.gloss_ja)
 ## Tests
 
 ```bash
+lapidary proof --out-dir proofs --v2
+lapidary proof --out-dir proofs --v3
+
 ruff check src tests
 pytest
 ```

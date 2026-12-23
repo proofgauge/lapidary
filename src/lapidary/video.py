@@ -14,7 +14,7 @@ from scipy.ndimage import distance_transform_edt
 from lapidary.inscribe import render_inscribed
 from lapidary.materials import make_surface
 from lapidary.perspective import load_rgb, parse_quad, save_rgb, warp_onto
-from lapidary.pipeline import RenderRequest, _choose, build_mask, render_still
+from lapidary.pipeline import RenderRequest, _choose, _prepare_text, build_layout, render_still, resolve_direction
 
 ALLOWED_FPS = {4, 8, 12, 24, 30, 60}
 
@@ -59,9 +59,11 @@ def render_video(
         mask = still.mask
         technique = "carve"
     else:
-        info, preset, text, technique, surface_name = _choose(request)
+        info, preset, text, technique, surface_name, _display = _choose(request)
+        text, _translit, _leiden, _mapping, edition = _prepare_text(request, info, preset, text)
         surface = make_surface(surface_name, request.width, request.height, seed=request.seed)
-        mask = build_mask(request, text, info, preset)
+        direction = resolve_direction(request, info, preset)
+        mask, _gaps = build_layout(request, text, info, preset, direction, edition=edition)
     frames = max(2, int(round(fps * seconds)))
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

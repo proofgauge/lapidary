@@ -16,7 +16,7 @@ class Preset:
     gloss_ja: str
     source: str
     layout: str = "lines"
-    direction: str = "ltr"
+    direction: str = ""
     technique: str = "auto"
     surface: str = "auto"
     notes: str = ""
@@ -33,6 +33,8 @@ class ScriptInfo:
     default_surface: str
     font_key: str
     description: str
+    iso15924: str = ""
+    default_direction: str = "ltr"
 
 
 SCRIPTS: dict[str, ScriptInfo] = {
@@ -46,6 +48,8 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="sandstone",
         font_key="egyptian",
         description="Gardiner-based hieroglyphs with royal and offering formulae.",
+        iso15924="Egyp",
+        default_direction="rtl",
     ),
     "cuneiform": ScriptInfo(
         id="cuneiform",
@@ -57,6 +61,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="clay",
         font_key="cuneiform",
         description="Wedge signs impressed with a reed stylus into clay.",
+        iso15924="Xsux",
     ),
     "runic": ScriptInfo(
         id="runic",
@@ -68,6 +73,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="granite",
         font_key="runic",
         description="Angular carved runes of the older futhark.",
+        iso15924="Runr",
     ),
     "greek": ScriptInfo(
         id="greek",
@@ -79,6 +85,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="marble",
         font_key="serif",
         description="Epigraphic capitals and polytonic literary Greek.",
+        iso15924="Grek",
     ),
     "latin": ScriptInfo(
         id="latin",
@@ -90,6 +97,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="marble",
         font_key="serif",
         description="V-cut Roman square capitals with interpuncts.",
+        iso15924="Latn",
     ),
     "phoenician": ScriptInfo(
         id="phoenician",
@@ -101,6 +109,8 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="limestone",
         font_key="phoenician",
         description="Right-to-left Phoenician abjad of royal inscriptions.",
+        iso15924="Phnx",
+        default_direction="rtl",
     ),
     "aramaic": ScriptInfo(
         id="aramaic",
@@ -112,6 +122,8 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="papyrus",
         font_key="aramaic",
         description="Imperial Aramaic used across the Achaemenid chancery.",
+        iso15924="Armi",
+        default_direction="rtl",
     ),
     "linear_a": ScriptInfo(
         id="linear_a",
@@ -123,6 +135,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="minoan_clay",
         font_key="linear_a",
         description="Minoan accounting and libation signs; language undeciphered.",
+        iso15924="Lina",
     ),
     "phaistos": ScriptInfo(
         id="phaistos",
@@ -134,6 +147,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="terracotta",
         font_key="phaistos",
         description="Stamped clay signs of the Phaistos Disc, still undeciphered.",
+        iso15924="Zzzz",
     ),
     "old_persian": ScriptInfo(
         id="old_persian",
@@ -145,6 +159,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="limestone",
         font_key="old_persian",
         description="Achaemenid Old Persian, written left to right with the word divider.",
+        iso15924="Xpeo",
     ),
     "linear_b": ScriptInfo(
         id="linear_b",
@@ -156,6 +171,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="clay",
         font_key="linear_b",
         description="Mycenaean Greek syllabary of palace archives.",
+        iso15924="Linb",
     ),
     "brahmi": ScriptInfo(
         id="brahmi",
@@ -167,6 +183,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="sandstone",
         font_key="brahmi",
         description="Ashokan Brahmi of the early Indian edicts.",
+        iso15924="Brah",
     ),
     "cypriot": ScriptInfo(
         id="cypriot",
@@ -178,6 +195,8 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="limestone",
         font_key="cypriot",
         description="Arcado-Cypriot syllabic Greek, descendant of Cypro-Minoan.",
+        iso15924="Cprt",
+        default_direction="rtl",
     ),
     "rongorongo": ScriptInfo(
         id="rongorongo",
@@ -189,6 +208,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="wood",
         font_key="svg",
         description="Undeciphered Easter Island script drawn as original vector signs.",
+        iso15924="Zzzz",
     ),
     "indus": ScriptInfo(
         id="indus",
@@ -200,6 +220,95 @@ SCRIPTS: dict[str, ScriptInfo] = {
         default_surface="steatite",
         font_key="svg",
         description="Undeciphered Indus seal signs drawn as original vector signs.",
+        iso15924="Zzzz",
+    ),
+    "ugaritic": ScriptInfo(
+        id="ugaritic",
+        name="Ugaritic",
+        name_ja="ウガリット文字",
+        kind="deciphered",
+        unicode_block="U+10380..U+1039F",
+        default_technique="impress",
+        default_surface="clay",
+        font_key="ugaritic",
+        description="Alphabetic cuneiform of Late Bronze Age Ugarit, written left to right.",
+        iso15924="Ugar",
+    ),
+    "ogham": ScriptInfo(
+        id="ogham",
+        name="Ogham",
+        name_ja="オガム文字",
+        kind="deciphered",
+        unicode_block="U+1680..U+169F",
+        default_technique="carve",
+        default_surface="granite",
+        font_key="ogham",
+        description="Irish standing-stone alphabet, traditionally read upward along the edge.",
+        iso15924="Ogam",
+        default_direction="vertical",
+    ),
+    "old_italic": ScriptInfo(
+        id="old_italic",
+        name="Old Italic / Etruscan",
+        name_ja="古イタリア文字／エトルリア文字",
+        kind="deciphered",
+        unicode_block="U+10300..U+1032F",
+        default_technique="carve",
+        default_surface="limestone",
+        font_key="old_italic",
+        description="Etruscan and related Old Italic alphabets, usually written right to left.",
+        iso15924="Ital",
+        default_direction="rtl",
+    ),
+    "gothic": ScriptInfo(
+        id="gothic",
+        name="Gothic",
+        name_ja="ゴート文字",
+        kind="deciphered",
+        unicode_block="U+10330..U+1034F",
+        default_technique="ink",
+        default_surface="parchment",
+        font_key="gothic",
+        description="Wulfila's Gothic alphabet, used for the Gothic Bible.",
+        iso15924="Goth",
+    ),
+    "coptic": ScriptInfo(
+        id="coptic",
+        name="Coptic",
+        name_ja="コプト文字",
+        kind="deciphered",
+        unicode_block="U+2C80..U+2CFF",
+        default_technique="ink",
+        default_surface="papyrus",
+        font_key="coptic",
+        description="Egyptian Christian script derived from Greek uncials and Demotic signs.",
+        iso15924="Copt",
+    ),
+    "old_turkic": ScriptInfo(
+        id="old_turkic",
+        name="Old Turkic (Orkhon)",
+        name_ja="突厥文字（オルホン）",
+        kind="deciphered",
+        unicode_block="U+10C00..U+10C4F",
+        default_technique="carve",
+        default_surface="granite",
+        font_key="old_turkic",
+        description="Orkhon runiform script of the Turkic khaganates, written right to left.",
+        iso15924="Orkh",
+        default_direction="rtl",
+    ),
+    "anatolian": ScriptInfo(
+        id="anatolian",
+        name="Anatolian Hieroglyphs",
+        name_ja="アナトリア象形文字",
+        kind="deciphered",
+        unicode_block="U+14400..U+1467F",
+        default_technique="carve",
+        default_surface="basalt",
+        font_key="anatolian",
+        description="Hieroglyphic Luwian, often carved in boustrophedon on stone monuments.",
+        iso15924="Hluw",
+        default_direction="boustrophedon",
     ),
 }
 
@@ -552,6 +661,107 @@ PRESETS: dict[str, Preset] = {
         technique="ink",
         surface="notebook",
     ),
+    "baal-ugart": Preset(
+        id="baal-ugart",
+        script="ugaritic",
+        title="King Baal of Ugarit",
+        text="𐎎𐎍𐎋 𐎁𐎓𐎍",
+        transliteration="mlk bʿl",
+        gloss_en="King Baal.",
+        gloss_ja="王バアル。",
+        source="Ugaritic royal and mythological title mlk bʿl, written in the alphabetic cuneiform of Ugarit.",
+        technique="impress",
+        surface="clay",
+    ),
+    "maqqi-mucoi": Preset(
+        id="maqqi-mucoi",
+        script="ogham",
+        title="Maqqi mucoi",
+        text="᚛ᚋᚐᚊᚔᚋᚒᚉᚑᚔ᚜",
+        transliteration="maqqi mucoi",
+        gloss_en="Son of the kin-group: a standard Primitive Irish Ogham filiation formula.",
+        gloss_ja="親族集団の子。原始アイルランド語オガムの系譜定型句。",
+        source="Common formula on Irish Ogham standing stones, here with opening and closing feather marks.",
+        direction="vertical",
+        technique="carve",
+        surface="granite",
+    ),
+    "mi-larthias": Preset(
+        id="mi-larthias",
+        script="old_italic",
+        title="Mi Larthias",
+        text="𐌌𐌉𐌋𐌀𐌓𐌈𐌉𐌀𐌔",
+        transliteration="mi larθias",
+        gloss_en="I am of Larthia: an Etruscan ownership formula.",
+        gloss_ja="我はラルティアの所有物。エトルリア語の所有定型句。",
+        source="Etruscan proprietary formula mi + personal name in the genitive, written right to left.",
+        direction="rtl",
+        technique="carve",
+        surface="limestone",
+    ),
+    "atta-unsar": Preset(
+        id="atta-unsar",
+        script="gothic",
+        title="Atta unsar",
+        text="𐌰𐍄𐍄𐌰 𐌿𐌽𐍃𐌰𐍂",
+        transliteration="atta unsar",
+        gloss_en="Our Father: the opening of the Gothic Lord's Prayer.",
+        gloss_ja="我らの父。ゴート語主の祈りの冒頭。",
+        source="Wulfila, Gothic Bible, Matthew 6:9.",
+        technique="ink",
+        surface="parchment",
+    ),
+    "penjoeis": Preset(
+        id="penjoeis",
+        script="coptic",
+        title="Our Lord Jesus Christ",
+        text="ⲡⲉⲛϫⲟⲉⲓⲥ\nⲓⲏⲥⲟⲩⲥ ⲡⲉⲭⲣⲓⲥⲧⲟⲥ",
+        transliteration="penjoeis iēsous pekhristos",
+        gloss_en="Our Lord Jesus Christ.",
+        gloss_ja="我らの主イエス・キリスト。",
+        source="Standard Sahidic Coptic divine title.",
+        technique="ink",
+        surface="papyrus",
+    ),
+    "turk-budun": Preset(
+        id="turk-budun",
+        script="old_turkic",
+        title="Turk budun",
+        text="𐱅𐰇𐰼𐰰𐰋𐰆𐰑𐰣",
+        transliteration="türk budun",
+        gloss_en="The Turkic people.",
+        gloss_ja="突厥の民。",
+        source="Opening ethnonym of the Orkhon inscriptions of the Second Turkic Khaganate.",
+        direction="rtl",
+        technique="carve",
+        surface="granite",
+    ),
+    "bous-greek": Preset(
+        id="bous-greek",
+        script="greek",
+        title="Archaic boustrophedon",
+        text="ΑΘΕΝΑΙΟΙ\nΑΝΕΘΕΣΑΝ\nΤΟΙΔΙΙ",
+        transliteration="Athēnaioi anethesan tōi Dii",
+        gloss_en="The Athenians dedicated this to Zeus.",
+        gloss_ja="アテナイ人らがこれをゼウスに奉献した。",
+        source="Typical archaic Attic dedicatory formula, set here in boustrophedon lines.",
+        direction="boustrophedon",
+        technique="carve",
+        surface="marble",
+    ),
+    "ego-mi": Preset(
+        id="ego-mi",
+        script="anatolian",
+        title="I am",
+        text="𔐀𔖻",
+        transliteration="EGO-mi",
+        gloss_en="I am: the Hieroglyphic Luwian first-person opening.",
+        gloss_ja="我は。ヒエログリフ・ルウィ語の一人称導入。",
+        source="Standard Hieroglyphic Luwian opening, Laroche signs 1 and 391.",
+        direction="boustrophedon",
+        technique="carve",
+        surface="basalt",
+    ),
 }
 
 
@@ -571,6 +781,13 @@ DEFAULT_PRESET = {
     "brahmi": "devanampiya",
     "rongorongo": "rongorongo-tablet",
     "indus": "indus-seal",
+    "ugaritic": "baal-ugart",
+    "ogham": "maqqi-mucoi",
+    "old_italic": "mi-larthias",
+    "gothic": "atta-unsar",
+    "coptic": "penjoeis",
+    "old_turkic": "turk-budun",
+    "anatolian": "ego-mi",
 }
 
 

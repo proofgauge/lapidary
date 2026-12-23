@@ -6,13 +6,16 @@ import argparse
 import sys
 
 from lapidary.catalog import get_preset, list_presets, list_scripts
+from lapidary.epidoc import write_epidoc
 from lapidary.fonts import FONT_FILES, font_path, looks_like_tofu, missing_glyphs
 from lapidary.mesh import is_watertight, write_obj, write_stl
 from lapidary.perspective import save_rgb
 from lapidary.pipeline import RenderRequest, render_still
 from lapidary.printexport import save_print_png, write_svg
 from lapidary.proof import write_proofs
+from lapidary.rti import write_rti
 from lapidary.shapes import build_shape
+from lapidary.transliterate import transliterate
 from lapidary.video import ALLOWED_FPS, render_video
 
 
@@ -33,6 +36,16 @@ def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cartouche", action="store_true", help="Wrap the text in a royal cartouche")
     parser.add_argument("--orient", choices=["horizontal", "vertical"], default="horizontal")
     parser.add_argument("--layout", choices=["lines", "spiral", "cartouche", "stele"])
+    parser.add_argument("--transliterate", action="store_true", help="Convert English, Romaji, or kana into the script")
+    parser.add_argument(
+        "--decorative-cipher",
+        action="store_true",
+        help="Non-historical cipher for undeciphered scripts",
+    )
+    parser.add_argument("--leiden", action="store_true", help="Render Leiden lacunae as weathered chips")
+    parser.add_argument("--direction", choices=["ltr", "rtl", "vertical", "boustrophedon"])
+    parser.add_argument("--scale-bar", action="store_true", help="Draw a physical cm/mm scale bar")
+    parser.add_argument("--epidoc", help="Write an EpiDoc TEI XML file")
 
 
 def _request_from_args(args: argparse.Namespace) -> RenderRequest:
@@ -53,6 +66,12 @@ def _request_from_args(args: argparse.Namespace) -> RenderRequest:
         cartouche=args.cartouche,
         orient=args.orient,
         layout=args.layout,
+        transliterate=args.transliterate,
+        decorative_cipher=args.decorative_cipher,
+        leiden=args.leiden,
+        direction=args.direction,
+        scale_bar=args.scale_bar,
+        width_mm=getattr(args, "width_mm", 120.0),
     )
 
 
@@ -67,6 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_render_flags(render)
     render.add_argument("--out", required=True)
     render.add_argument("--dpi", type=int, default=0, help="If set, write a print-ready PNG at this DPI")
+    render.add_argument("--width-mm", type=float, default=120.0, help="Physical width used by the scale bar")
 
     video = sub.add_parser("video", help="Render an MP4 reveal with raking light")
     _add_render_flags(video)
@@ -127,6 +147,17 @@ def build_parser() -> argparse.ArgumentParser:
     proof = sub.add_parser("proof", help="Write museum proof sheets")
     proof.add_argument("--out-dir", required=True)
     proof.add_argument("--v2", action="store_true", help="Write the v2 pinnacle proof sheets")
+    proof.add_argument("--v3", action="store_true", help="Write the v3 archaeology proof sheet")
+
+    translit = sub.add_parser("transliterate", help="Transliterate English, Romaji, or kana into a script")
+    translit.add_argument("--script", required=True)
+    translit.add_argument("--text", required=True)
+    translit.add_argument("--json", action="store_true")
+    translit.add_argument("--decorative-cipher", action="store_true")
+
+    rti = sub.add_parser("rti", help="Write an 8-azimuth RTI sheet, normal map, and 16-bit depth")
+    _add_render_flags(rti)
+    rti.add_argument("--out-dir", required=True)
 
     return parser
 
@@ -201,7 +232,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "fonts-check":
             return cmd_fonts_check(args.script)
         if args.command == "proof":
-            paths = write_proofs(args.out_dir, v2=args.v2)
+            paths = write_proofs(args.out_dir, v2=args.v2, v3=args.v3)
+            for path in paths:
+                print(path)
+            return 0
+        if args.command == "transliterate":
+            result = transliterate(args.script, args.text, decorative_cipher=args.decorative_cipher)
+            print(result.to_json() if args.json else result.table())
+            return 0
+        if args.command == "rti":
+            paths = write_rti(_request_from_args(args), args.out_dir, elevation=args.elevation)
             for path in paths:
                 print(path)
             return 0
@@ -221,11 +261,15 @@ def main(argv: list[str] | None = None) -> int:
             print(args.out)
             return 0
         if args.command == "render":
-            result = render_still(_request_from_args(args))
+            req = _request_from_args(args)
+            result = render_still(req)
             if args.dpi:
                 save_print_png(args.out, result.rgb, dpi=args.dpi)
             else:
                 save_rgb(args.out, result.rgb)
+            if args.epidoc:
+                write_epidoc(args.epidoc, result, req, width_mm=args.width_mm)
+                print(args.epidoc)
             print(args.out)
             return 0
         if args.command == "video":

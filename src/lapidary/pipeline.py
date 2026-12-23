@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from lapidary.catalog import get_script, resolve_text
-from lapidary.glyphs import embolden_mask, raster_cartouche, raster_lines, raster_spiral, raster_svg_sequence
+from lapidary.epigraphy import draw_scale_bar, render_rubbing, render_squeeze
+from lapidary.glyphs import (
+    embolden_mask,
+    raster_boustrophedon,
+    raster_cartouche,
+    raster_lines,
+    raster_ogham_stem,
+    raster_spiral,
+    raster_svg_sequence,
+    raster_vertical,
+)
 from lapidary.inscribe import render_inscribed
+from lapidary.leiden import apply_lacunae, parse_leiden, raster_leiden
 from lapidary.materials import make_surface
 from lapidary.perspective import load_rgb, parse_quad, warp_onto
+from lapidary.transliterate import needs_transliteration, transliterate
 
 TECHNIQUES = {"carve", "impress", "stamp", "ink"}
 SURFACES = {
@@ -29,6 +41,8 @@ SURFACES = {
     "granodiorite",
     "basalt",
 }
+DISPLAY_SURFACES = {"rubbing", "squeeze"}
+DIRECTIONS = {"ltr", "rtl", "vertical", "boustrophedon"}
 
 
 @dataclass
@@ -49,6 +63,12 @@ class RenderRequest:
     cartouche: bool = False
     orient: str = "horizontal"
     layout: str | None = None
+    transliterate: bool = False
+    decorative_cipher: bool = False
+    leiden: bool = False
+    direction: str | None = None
+    scale_bar: bool = False
+    width_mm: float = 120.0
 
 
 @dataclass
@@ -63,6 +83,24 @@ class RenderResult:
     transliteration: str
     gloss_en: str
     gloss_ja: str
+    leiden: str = ""
+    direction: str = "ltr"
+    display: str = ""
+    mapping: list[dict[str, str]] = field(default_factory=list)
+
+
+def _looks_like_leiden(text: str) -> bool:
+    return any(token in text for token in ("[", "]", "...", "…", "⟨", "⟩", "{", "}"))
+
+
+def resolve_direction(request: RenderRequest, info, preset) -> str:
+    if request.direction:
+        if request.direction not in DIRECTIONS:
+            raise ValueError(f"Unknown direction {request.direction!r}")
+        return request.direction
+    if preset and preset.direction:
+        return preset.direction
+    return info.default_direction or "ltr"
 
 
 def _choose(request: RenderRequest):
@@ -70,21 +108,83 @@ def _choose(request: RenderRequest):
     technique = request.technique or (
         preset.technique if preset and preset.technique != "auto" else info.default_technique
     )
-    surface = request.surface or (
+    requested = request.surface
+    display = requested if requested in DISPLAY_SURFACES else ""
+    surface = None if display else requested
+    surface = surface or (
         preset.surface if preset and preset.surface != "auto" else info.default_surface
     )
     if technique not in TECHNIQUES:
         raise ValueError(f"Unknown technique {technique!r}")
     if surface not in SURFACES:
         raise ValueError(f"Unknown surface {surface!r}")
-    return info, preset, text, technique, surface
+    return info, preset, text, technique, surface, display
 
 
-def build_mask(request: RenderRequest, text: str, info, preset) -> np.ndarray:
+def _prepare_text(
+    request: RenderRequest, info, preset, text: str
+) -> tuple[str, str, str, list[dict[str, str]], object]:
+    """Return render text, transliteration, leiden source, mapping, and optional edition."""
+    leiden_on = request.leiden or _looks_like_leiden(text)
+    edition = parse_leiden(text) if leiden_on else None
+    working = edition.plain if edition else text
+    translit = preset.transliteration if preset else ""
+    mapping: list[dict[str, str]] = []
+    should_transliterate = info.id != "latin" and (
+        request.transliterate
+        or request.decorative_cipher
+        or (request.text is not None and needs_transliteration(info.id, working))
+    )
+    if should_transliterate:
+        if edition:
+            pieces: list[str] = []
+            rebuilt = []
+            for seg in edition.segments:
+                if seg.kind == "lost" or not seg.text:
+                    rebuilt.append(seg)
+                    continue
+                converted = transliterate(info.id, seg.text, decorative_cipher=request.decorative_cipher)
+                rebuilt.append(type(seg)(seg.kind, converted.glyphs))
+                pieces.append(converted.glyphs)
+                mapping.extend(
+                    {"source": m.source, "phonetic": m.phonetic, "glyph": m.glyph, "note": m.note}
+                    for m in converted.mappings
+                )
+                translit = converted.normalized
+            edition = type(edition)(
+                source=edition.source,
+                plain="".join(pieces),
+                segments=rebuilt,
+                leiden=edition.leiden,
+            )
+            working = edition.plain
+        else:
+            converted = transliterate(info.id, working, decorative_cipher=request.decorative_cipher)
+            working = converted.glyphs
+            translit = converted.normalized
+            mapping = [
+                {"source": m.source, "phonetic": m.phonetic, "glyph": m.glyph, "note": m.note}
+                for m in converted.mappings
+            ]
+            if not converted.historical:
+                translit = converted.label
+    leiden_src = edition.leiden if edition else ""
+    return working, translit, leiden_src, mapping, edition
+
+
+def build_layout(request: RenderRequest, text: str, info, preset, direction: str, edition=None):
     preferred = None if info.font_key == "svg" else info.font_key
-    direction = preset.direction if preset else "ltr"
     layout = preset.layout if preset else "lines"
-    if info.font_key == "svg":
+    gaps: list[tuple[int, int, int, int]] = []
+    if edition is not None:
+        glyph, gaps = raster_leiden(
+            edition,
+            request.width,
+            request.height,
+            preferred,
+            direction="rtl" if direction == "rtl" else "ltr",
+        )
+    elif info.font_key == "svg":
         glyph = raster_svg_sequence(text, request.width, request.height, info.id, direction=direction)
     elif request.cartouche or layout == "cartouche":
         glyph = raster_cartouche(
@@ -92,10 +192,31 @@ def build_mask(request: RenderRequest, text: str, info, preset) -> np.ndarray:
             request.width,
             request.height,
             preferred,
-            orient=request.orient,
+            orient="vertical" if direction == "vertical" or request.orient == "vertical" else request.orient,
         )
     elif layout == "spiral" or request.layout == "spiral":
         glyph = raster_spiral(text, request.width, request.height, preferred)
+    elif direction == "vertical" and info.id == "ogham":
+        glyph = raster_ogham_stem(text, request.width, request.height, preferred)
+    elif direction == "vertical":
+        glyph = raster_vertical(
+            text,
+            request.width,
+            request.height,
+            preferred,
+            columns_rtl=info.id == "egyptian" or info.default_direction == "rtl",
+            upward=False,
+        )
+    elif direction == "boustrophedon":
+        start_rtl = info.default_direction == "rtl" or info.id == "anatolian"
+        glyph = raster_boustrophedon(
+            text,
+            request.width,
+            request.height,
+            preferred,
+            script=info.id,
+            start_rtl=start_rtl,
+        )
     else:
         cartouche = "𓍹" in text or "𓍺" in text
         glyph = raster_lines(
@@ -110,6 +231,12 @@ def build_mask(request: RenderRequest, text: str, info, preset) -> np.ndarray:
     already_thick = request.cartouche or layout in {"spiral", "cartouche"} or request.layout == "spiral"
     if not already_thick and (info.font_key in {"egyptian", "phaistos"} or info.id in {"greek", "latin"}):
         mask = embolden_mask(mask, radius=1)
+    return mask, gaps
+
+
+def build_mask(request: RenderRequest, text: str, info, preset) -> np.ndarray:
+    direction = resolve_direction(request, info, preset)
+    mask, _gaps = build_layout(request, text, info, preset, direction)
     return mask
 
 
@@ -128,6 +255,8 @@ def render_still(request: RenderRequest) -> RenderResult:
             surface_name=request.surface or "granodiorite",
             light_elevation=request.light_elevation,
         )
+        if request.scale_bar:
+            rgb = draw_scale_bar(rgb, request.width_mm)
         if request.background and request.quad:
             background = load_rgb(request.background)
             rgb = warp_onto(rgb, background, parse_quad(request.quad), mask=mask, technique="carve")
@@ -143,9 +272,11 @@ def render_still(request: RenderRequest) -> RenderResult:
             gloss_en="Hieroglyphs, Ancient Greek, and a Latin gloss on one weathered stele.",
             gloss_ja="聖刻文字、古代ギリシア語、ラテン語訳を一つの風化した石碑に重ねる。",
         )
-    info, preset, text, technique, surface_name = _choose(request)
+    info, preset, text, technique, surface_name, display = _choose(request)
+    text, translit, leiden_src, mapping, edition = _prepare_text(request, info, preset, text)
+    direction = resolve_direction(request, info, preset)
     surface = make_surface(surface_name, request.width, request.height, seed=request.seed)
-    mask = build_mask(request, text, info, preset)
+    mask, gaps = build_layout(request, text, info, preset, direction, edition=edition)
     rgb, height = render_inscribed(
         surface,
         mask,
@@ -153,6 +284,14 @@ def render_still(request: RenderRequest) -> RenderResult:
         light_azimuth_deg=request.light_azimuth,
         light_elevation_deg=request.light_elevation,
     )
+    if gaps:
+        rgb, height = apply_lacunae(rgb, height, gaps, seed=request.seed, clay=surface.kind == "clay")
+    if display == "rubbing":
+        rgb = render_rubbing(height, seed=request.seed)
+    elif display == "squeeze":
+        rgb = render_squeeze(height, seed=request.seed)
+    if request.scale_bar:
+        rgb = draw_scale_bar(rgb, request.width_mm)
     if request.background and request.quad:
         background = load_rgb(request.background)
         rgb = warp_onto(
@@ -170,9 +309,13 @@ def render_still(request: RenderRequest) -> RenderResult:
         surface=surface_name,
         technique=technique,
         text=text,
-        transliteration=preset.transliteration if preset else "",
+        transliteration=translit,
         gloss_en=preset.gloss_en if preset else "",
         gloss_ja=preset.gloss_ja if preset else "",
+        leiden=leiden_src,
+        direction=direction,
+        display=display,
+        mapping=mapping,
     )
 
 

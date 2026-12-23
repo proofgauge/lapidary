@@ -244,9 +244,177 @@ def stl_preview_sheet(path: str | Path) -> Path:
     return path
 
 
-def write_proofs(out_dir: str | Path, v2: bool = False) -> list[Path]:
+def _tile(rgb: np.ndarray, width: int, height: int) -> Image.Image:
+    return Image.fromarray(np.clip(rgb * 255, 0, 255).astype(np.uint8)).resize((width, height))
+
+
+def archaeology_sheet(path: str | Path) -> Path:
+    """v3 proof: Leiden, RTI, new scripts, transliteration, rubbing, and reading direction."""
+    from lapidary.rti import RTI_AZIMUTHS, normal_map, render_rti_views
+
+    pad = 22
+    header = 64
+    tile_w, tile_h = 360, 260
+    sheet_w = 4 * tile_w + 5 * pad
+    sheet_h = header + 4 * (tile_h + 46) + 5 * pad
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (236, 230, 220))
+    draw = ImageDraw.Draw(sheet)
+    draw.text(
+        (pad, 16),
+        "Lapidary v3 — archaeologist and epigrapher edition",
+        font=pil_font("serif", 28),
+        fill=(28, 24, 20),
+    )
+
+    panels: list[tuple[str, np.ndarray]] = []
+    leiden = render_still(
+        RenderRequest(
+            script="latin",
+            text="SENATVS [...] POPVLVSQVE",
+            leiden=True,
+            scale_bar=True,
+            width_mm=120,
+            width=tile_w * 2,
+            height=tile_h * 2,
+            seed=3,
+            light_azimuth=136,
+            light_elevation=18,
+        )
+    )
+    panels.append(("(a) Leiden lacuna and 5 cm scale bar", leiden.rgb))
+
+    rti_req = RenderRequest(
+        script="latin",
+        text="SPQR",
+        width=280,
+        height=200,
+        seed=4,
+        light_elevation=14,
+    )
+    views = render_rti_views(rti_req, elevation=14.0)
+    rti_canvas = Image.new("RGB", (tile_w, tile_h), (40, 36, 32))
+    cell_w, cell_h = tile_w // 4, tile_h // 2
+    for i, name in enumerate(RTI_AZIMUTHS):
+        r, c = divmod(i, 4)
+        view = Image.fromarray(np.clip(views[name].rgb * 255, 0, 255).astype(np.uint8))
+        # Crop the carved centre so each azimuth stays legible on the sheet.
+        cw, ch = view.size
+        crop = view.crop((cw // 6, ch // 5, cw - cw // 6, ch - ch // 5)).resize((cell_w, cell_h))
+        rti_canvas.paste(crop, (c * cell_w, r * cell_h))
+    panels.append(("(b) RTI raking light, eight azimuths", np.asarray(rti_canvas, dtype=np.float32) / 255.0))
+    panels.append(("(b) Tangent-space normal map", normal_map(views["N"].height)))
+
+    ogham = render_still(
+        RenderRequest(script="ogham", preset="maqqi-mucoi", width=tile_w, height=tile_h, seed=5, light_azimuth=150)
+    )
+    panels.append(("(c) Ogham on a granite standing stone", ogham.rgb))
+    ugaritic = render_still(
+        RenderRequest(script="ugaritic", preset="baal-ugart", width=tile_w, height=tile_h, seed=6)
+    )
+    panels.append(("(c) Ugaritic alphabetic cuneiform in clay", ugaritic.rgb))
+    gothic = render_still(
+        RenderRequest(script="gothic", preset="atta-unsar", width=tile_w, height=tile_h, seed=7)
+    )
+    panels.append(("(c) Gothic ink on parchment", gothic.rgb))
+    coptic = render_still(
+        RenderRequest(script="coptic", preset="penjoeis", width=tile_w, height=tile_h, seed=8)
+    )
+    panels.append(("(c) Coptic ink on papyrus", coptic.rgb))
+    turkic = render_still(
+        RenderRequest(script="old_turkic", preset="turk-budun", width=tile_w, height=tile_h, seed=9, light_azimuth=148)
+    )
+    panels.append(("(c) Old Turkic on granite, right to left", turkic.rgb))
+
+    cartouche = render_still(
+        RenderRequest(
+            script="egyptian",
+            text="CLEOPATRA",
+            transliterate=True,
+            cartouche=True,
+            width=tile_w,
+            height=tile_h,
+            seed=10,
+            light_azimuth=142,
+        )
+    )
+    panels.append(("(d) Transliterated Cleopatra cartouche", cartouche.rgb))
+    runes = render_still(
+        RenderRequest(
+            script="runic",
+            text="LAPIDARY",
+            transliterate=True,
+            width=tile_w,
+            height=tile_h,
+            seed=11,
+            light_azimuth=150,
+        )
+    )
+    panels.append(("(d) Elder Futhark from the name Lapidary", runes.rgb))
+
+    rubbing = render_still(
+        RenderRequest(
+            script="latin",
+            preset="spqr",
+            surface="rubbing",
+            width=tile_w,
+            height=tile_h,
+            seed=12,
+        )
+    )
+    panels.append(("Ink rubbing on mulberry paper", rubbing.rgb))
+    squeeze = render_still(
+        RenderRequest(
+            script="latin",
+            preset="spqr",
+            surface="squeeze",
+            width=tile_w,
+            height=tile_h,
+            seed=12,
+        )
+    )
+    panels.append(("Wet-paper epigraphic squeeze", squeeze.rgb))
+    bous = render_still(
+        RenderRequest(
+            script="greek",
+            preset="bous-greek",
+            direction="boustrophedon",
+            width=tile_w,
+            height=tile_h,
+            seed=13,
+            light_azimuth=140,
+        )
+    )
+    panels.append(("Boustrophedon archaic Greek", bous.rgb))
+    vertical = render_still(
+        RenderRequest(
+            script="egyptian",
+            text="𓋹𓍑𓋴𓄤𓌷",
+            direction="vertical",
+            width=tile_w,
+            height=tile_h,
+            seed=14,
+        )
+    )
+    panels.append(("Egyptian vertical columns", vertical.rgb))
+
+    cols = 4
+    for i, (caption, rgb) in enumerate(panels):
+        r, c = divmod(i, cols)
+        x = pad + c * (tile_w + pad)
+        y = header + pad + r * (tile_h + 46 + pad)
+        sheet.paste(_tile(rgb, tile_w, tile_h), (x, y))
+        _label(draw, (x, y + tile_h + 8), caption, 16)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(path)
+    return path
+
+
+def write_proofs(out_dir: str | Path, v2: bool = False, v3: bool = False) -> list[Path]:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if v3:
+        return [archaeology_sheet(out / "v3-archaeology-sheet.png")]
     if v2:
         return [
             pinnacle_sheet(out / "v2-pinnacle-sheet.png"),

@@ -1,0 +1,679 @@
+"""Arbitrary English, Romaji, and kana transliteration into ancient scripts."""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from dataclasses import asdict, dataclass
+
+from lapidary.catalog import get_script
+from lapidary.fonts import assert_text_covered, missing_glyphs
+
+UNDECIPHERED = {"linear_a", "phaistos", "rongorongo", "indus"}
+
+# Hepburn-style kana to romaji. Longest keys first at lookup time.
+_KANA = {
+    "きゃ": "kya", "きゅ": "kyu", "きょ": "kyo", "しゃ": "sha", "しゅ": "shu", "しょ": "sho",
+    "ちゃ": "cha", "ちゅ": "chu", "ちょ": "cho", "にゃ": "nya", "にゅ": "nyu", "にょ": "nyo",
+    "ひゃ": "hya", "ひゅ": "hyu", "ひょ": "hyo", "みゃ": "mya", "みゅ": "myu", "みょ": "myo",
+    "りゃ": "rya", "りゅ": "ryu", "りょ": "ryo", "ぎゃ": "gya", "ぎゅ": "gyu", "ぎょ": "gyo",
+    "じゃ": "ja", "じゅ": "ju", "じょ": "jo", "びゃ": "bya", "びゅ": "byu", "びょ": "byo",
+    "ぴゃ": "pya", "ぴゅ": "pyu", "ぴょ": "pyo",
+    "キャ": "kya", "キュ": "kyu", "キョ": "kyo", "シャ": "sha", "シュ": "shu", "ショ": "sho",
+    "チャ": "cha", "チュ": "chu", "チョ": "cho", "ニャ": "nya", "ニュ": "nyu", "ニョ": "nyo",
+    "ヒャ": "hya", "ヒュ": "hyu", "ヒョ": "hyo", "ミャ": "mya", "ミュ": "myu", "ミョ": "myo",
+    "リャ": "rya", "リュ": "ryu", "リョ": "ryo", "ギャ": "gya", "ギュ": "gyu", "ギョ": "gyo",
+    "ジャ": "ja", "ジュ": "ju", "ジョ": "jo", "ビャ": "bya", "ビュ": "byu", "ビョ": "byo",
+    "ピャ": "pya", "ピュ": "pyu", "ピョ": "pyo",
+    "あ": "a", "い": "i", "う": "u", "え": "e", "お": "o",
+    "か": "ka", "き": "ki", "く": "ku", "け": "ke", "こ": "ko",
+    "さ": "sa", "し": "shi", "す": "su", "せ": "se", "そ": "so",
+    "た": "ta", "ち": "chi", "つ": "tsu", "て": "te", "と": "to",
+    "な": "na", "に": "ni", "ぬ": "nu", "ね": "ne", "の": "no",
+    "は": "ha", "ひ": "hi", "ふ": "fu", "へ": "he", "ほ": "ho",
+    "ま": "ma", "み": "mi", "む": "mu", "め": "me", "も": "mo",
+    "や": "ya", "ゆ": "yu", "よ": "yo",
+    "ら": "ra", "り": "ri", "る": "ru", "れ": "re", "ろ": "ro",
+    "わ": "wa", "を": "o", "ん": "n",
+    "が": "ga", "ぎ": "gi", "ぐ": "gu", "げ": "ge", "ご": "go",
+    "ざ": "za", "じ": "ji", "ず": "zu", "ぜ": "ze", "ぞ": "zo",
+    "だ": "da", "ぢ": "ji", "づ": "zu", "で": "de", "ど": "do",
+    "ば": "ba", "び": "bi", "ぶ": "bu", "べ": "be", "ぼ": "bo",
+    "ぱ": "pa", "ぴ": "pi", "ぷ": "pu", "ぺ": "pe", "ぽ": "po",
+    "ぁ": "a", "ぃ": "i", "ぅ": "u", "ぇ": "e", "ぉ": "o", "っ": "",
+    "ア": "a", "イ": "i", "ウ": "u", "エ": "e", "オ": "o",
+    "カ": "ka", "キ": "ki", "ク": "ku", "ケ": "ke", "コ": "ko",
+    "サ": "sa", "シ": "shi", "ス": "su", "セ": "se", "ソ": "so",
+    "タ": "ta", "チ": "chi", "ツ": "tsu", "テ": "te", "ト": "to",
+    "ナ": "na", "ニ": "ni", "ヌ": "nu", "ネ": "ne", "ノ": "no",
+    "ハ": "ha", "ヒ": "hi", "フ": "fu", "ヘ": "he", "ホ": "ho",
+    "マ": "ma", "ミ": "mi", "ム": "mu", "メ": "me", "モ": "mo",
+    "ヤ": "ya", "ユ": "yu", "ヨ": "yo",
+    "ラ": "ra", "リ": "ri", "ル": "ru", "レ": "re", "ロ": "ro",
+    "ワ": "wa", "ヲ": "o", "ン": "n",
+    "ガ": "ga", "ギ": "gi", "グ": "gu", "ゲ": "ge", "ゴ": "go",
+    "ザ": "za", "ジ": "ji", "ズ": "zu", "ゼ": "ze", "ゾ": "zo",
+    "ダ": "da", "ヂ": "ji", "ヅ": "zu", "デ": "de", "ド": "do",
+    "バ": "ba", "ビ": "bi", "ブ": "bu", "ベ": "be", "ボ": "bo",
+    "パ": "pa", "ピ": "pi", "プ": "pu", "ペ": "pe", "ポ": "po",
+    "ァ": "a", "ィ": "i", "ゥ": "u", "ェ": "e", "ォ": "o", "ッ": "",
+    "ー": "", "　": " ",
+}
+
+
+@dataclass
+class Mapping:
+    source: str
+    phonetic: str
+    glyph: str
+    note: str = ""
+
+
+@dataclass
+class Transliteration:
+    script: str
+    source: str
+    normalized: str
+    glyphs: str
+    mappings: list[Mapping]
+    historical: bool
+    label: str
+
+    def to_json(self) -> str:
+        payload = asdict(self)
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def table(self) -> str:
+        lines = [
+            f"script: {self.script}",
+            f"source: {self.source}",
+            f"normalized: {self.normalized}",
+            f"glyphs: {self.glyphs}",
+            f"status: {self.label}",
+            "source\tphonetic\tglyph\tnote",
+        ]
+        for item in self.mappings:
+            lines.append(f"{item.source}\t{item.phonetic}\t{item.glyph}\t{item.note}")
+        return "\n".join(lines)
+
+
+def kana_to_romaji(text: str) -> str:
+    out: list[str] = []
+    i = 0
+    keys = sorted(_KANA, key=len, reverse=True)
+    while i < len(text):
+        matched = False
+        for key in keys:
+            if text.startswith(key, i):
+                out.append(_KANA[key])
+                i += len(key)
+                matched = True
+                break
+        if not matched:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def normalize_input(text: str) -> str:
+    text = kana_to_romaji(text)
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return text
+
+
+def _contains_script_glyphs(script: str, text: str) -> bool:
+    info = get_script(script)
+    if info.font_key == "svg":
+        tokens = text.split()
+        return bool(tokens) and all(tok[:2] in {"RR", "IN"} for tok in tokens)
+    ranges = {
+        "egyptian": (0x13000, 0x1342F),
+        "cuneiform": (0x12000, 0x123FF),
+        "runic": (0x16A0, 0x16FF),
+        "greek": (0x0370, 0x03FF),
+        "latin": (0x0041, 0x007A),
+        "phoenician": (0x10900, 0x1091F),
+        "aramaic": (0x10840, 0x1085F),
+        "linear_a": (0x10600, 0x10767),
+        "phaistos": (0x101D0, 0x101FF),
+        "old_persian": (0x103A0, 0x103DF),
+        "linear_b": (0x10000, 0x100FF),
+        "brahmi": (0x11000, 0x1107F),
+        "cypriot": (0x10800, 0x1083F),
+        "ugaritic": (0x10380, 0x1039F),
+        "ogham": (0x1680, 0x169F),
+        "old_italic": (0x10300, 0x1032F),
+        "gothic": (0x10330, 0x1034F),
+        "coptic": (0x2C80, 0x2CFF),
+        "old_turkic": (0x10C00, 0x10C4F),
+        "anatolian": (0x14400, 0x1467F),
+    }
+    lo, hi = ranges.get(script, (0, 0))
+    letters = [ch for ch in text if not ch.isspace()]
+    if not letters:
+        return False
+    return all(lo <= ord(ch) <= hi or ch in "𓍹𓍺" for ch in letters)
+
+
+def needs_transliteration(script: str, text: str) -> bool:
+    if script == "latin":
+        return False
+    return not _contains_script_glyphs(script, text)
+
+
+def _emit(mappings: list[Mapping], source: str, phonetic: str, glyph: str, note: str = "") -> None:
+    mappings.append(Mapping(source=source, phonetic=phonetic, glyph=glyph, note=note))
+
+
+def _map_letters(text: str, table: dict[str, str], note: str = "") -> tuple[str, list[Mapping]]:
+    mappings: list[Mapping] = []
+    glyphs: list[str] = []
+    keys = sorted(table, key=len, reverse=True)
+    i = 0
+    lower = text.lower()
+    while i < len(text):
+        ch = text[i]
+        if ch.isspace():
+            glyphs.append(" ")
+            _emit(mappings, ch, "space", " ")
+            i += 1
+            continue
+        matched = False
+        for key in keys:
+            if lower.startswith(key, i):
+                glyph = table[key]
+                glyphs.append(glyph)
+                _emit(mappings, text[i : i + len(key)], key, glyph, note)
+                i += len(key)
+                matched = True
+                break
+        if not matched:
+            _emit(mappings, ch, "unmapped", "", "dropped")
+            i += 1
+    return "".join(glyphs), mappings
+
+
+def _latin(text: str) -> tuple[str, list[Mapping]]:
+    table = {chr(c): chr(c).upper() for c in range(ord("a"), ord("z") + 1)}
+    table["u"] = "V"
+    table["j"] = "I"
+    return _map_letters(text, table, "Classical lapidary capitals; V stands for U.")
+
+
+def _greek(text: str) -> tuple[str, list[Mapping]]:
+    table = {
+        "th": "Θ", "ph": "Φ", "ch": "Χ", "ps": "Ψ", "kh": "Χ",
+        "a": "Α", "b": "Β", "g": "Γ", "d": "Δ", "e": "Ε", "z": "Ζ", "ē": "Η", "h": "Η",
+        "i": "Ι", "k": "Κ", "c": "Κ", "l": "Λ", "m": "Μ", "n": "Ν", "x": "Ξ", "o": "Ο",
+        "p": "Π", "r": "Ρ", "s": "Σ", "t": "Τ", "y": "Υ", "u": "Υ", "ō": "Ω", "w": "Ω",
+        "q": "Κ", "v": "Β", "f": "Φ",
+    }
+    return _map_letters(text, table, "Epigraphic Greek capitals.")
+
+
+def _runic(text: str) -> tuple[str, list[Mapping]]:
+    table = {
+        "th": "ᚦ", "ng": "ᛜ", "ing": "ᛜ",
+        "f": "ᚠ", "u": "ᚢ", "v": "ᚢ", "a": "ᚨ", "r": "ᚱ", "k": "ᚲ", "c": "ᚲ", "q": "ᚲ",
+        "g": "ᚷ", "w": "ᚹ", "h": "ᚺ", "n": "ᚾ", "i": "ᛁ", "j": "ᛃ", "y": "ᛁ",
+        "p": "ᛈ", "z": "ᛉ", "s": "ᛊ", "t": "ᛏ", "b": "ᛒ", "e": "ᛖ", "m": "ᛗ",
+        "l": "ᛚ", "d": "ᛞ", "o": "ᛟ", "x": "ᚲᛊ",
+    }
+    return _map_letters(text, table, "Elder Futhark.")
+
+
+def _abjad(text: str, table: dict[str, str], label: str) -> tuple[str, list[Mapping]]:
+    return _map_letters(text, table, label)
+
+
+_PHOENICIAN = {
+    "sh": "𐤔", "kh": "𐤇", "ts": "𐤑",
+    "a": "𐤀", "b": "𐤁", "g": "𐤂", "d": "𐤃", "h": "𐤄", "e": "𐤄", "w": "𐤅", "u": "𐤅", "o": "𐤅",
+    "z": "𐤆", "y": "𐤉", "i": "𐤉", "k": "𐤊", "c": "𐤊", "q": "𐤒", "l": "𐤋", "m": "𐤌", "n": "𐤍",
+    "s": "𐤎", "p": "𐤐", "f": "𐤐", "r": "𐤓", "t": "𐤕", "v": "𐤁", "x": "𐤊𐤎",
+}
+_ARAMAIC = {
+    "sh": "𐡔", "kh": "𐡇", "ts": "𐡑",
+    "a": "𐡀", "b": "𐡁", "g": "𐡂", "d": "𐡃", "h": "𐡄", "e": "𐡄", "w": "𐡅", "u": "𐡅", "o": "𐡅",
+    "z": "𐡆", "y": "𐡉", "i": "𐡉", "k": "𐡊", "c": "𐡊", "q": "𐡒", "l": "𐡋", "m": "𐡌", "n": "𐡍",
+    "s": "𐡎", "p": "𐡐", "f": "𐡐", "r": "𐡓", "t": "𐡕", "v": "𐡁", "x": "𐡊𐡎",
+}
+_UGARITIC = {
+    "sh": "𐎌", "kh": "𐎃", "gh": "𐎙", "th": "𐎘",
+    "a": "𐎀", "b": "𐎁", "g": "𐎂", "d": "𐎄", "h": "𐎅", "e": "𐎛", "w": "𐎆", "u": "𐎜", "o": "𐎜",
+    "z": "𐎇", "y": "𐎊", "i": "𐎛", "k": "𐎋", "c": "𐎋", "q": "𐎖", "l": "𐎍", "m": "𐎎", "n": "𐎐",
+    "s": "𐎒", "p": "𐎔", "f": "𐎔", "r": "𐎗", "t": "𐎚", "v": "𐎁", "x": "𐎋𐎒",
+}
+_EGYPTIAN = {
+    "sh": "𓈙", "kh": "𓐍",
+    "a": "𓄿", "i": "𓇋", "y": "𓇌", "e": "𓇋", "w": "𓅱", "u": "𓅱", "o": "𓅱",
+    "b": "𓃀", "p": "𓊪", "f": "𓆑", "m": "𓅓", "n": "𓈖", "r": "𓂋", "l": "𓂋",
+    "h": "𓉔", "s": "𓋴", "k": "𓎡", "c": "𓎡", "q": "𓈎", "g": "𓎼",
+    "t": "𓏏", "d": "𓂧", "z": "𓊃", "x": "𓐍", "v": "𓆑", "j": "𓆓",
+}
+_OGHAM = {
+    "ng": "ᚍ",
+    "b": "ᚁ", "l": "ᚂ", "f": "ᚃ", "v": "ᚃ", "s": "ᚄ", "n": "ᚅ", "h": "ᚆ",
+    "d": "ᚇ", "t": "ᚈ", "c": "ᚉ", "k": "ᚉ", "q": "ᚊ", "m": "ᚋ", "g": "ᚌ",
+    "r": "ᚏ", "a": "ᚐ", "o": "ᚑ", "u": "ᚒ", "e": "ᚓ", "i": "ᚔ", "y": "ᚔ",
+    "p": "ᚚ", "w": "ᚒ", "z": "ᚎ", "x": "ᚉᚄ",
+}
+_OLD_ITALIC = {
+    "th": "𐌈", "ph": "𐌘", "kh": "𐌙",
+    "a": "𐌀", "b": "𐌁", "c": "𐌂", "k": "𐌊", "d": "𐌃", "e": "𐌄", "v": "𐌅", "w": "𐌅",
+    "z": "𐌆", "h": "𐌇", "i": "𐌉", "l": "𐌋", "m": "𐌌", "n": "𐌍", "o": "𐌏", "p": "𐌐",
+    "q": "𐌒", "r": "𐌓", "s": "𐌔", "t": "𐌕", "u": "𐌖", "f": "𐌚", "x": "𐌗", "g": "𐌂", "y": "𐌉",
+}
+_GOTHIC = {
+    "th": "𐌸", "hw": "𐍈", "kh": "𐍇",
+    "a": "𐌰", "b": "𐌱", "g": "𐌲", "d": "𐌳", "e": "𐌴", "q": "𐌵", "z": "𐌶", "h": "𐌷",
+    "i": "𐌹", "k": "𐌺", "c": "𐌺", "l": "𐌻", "m": "𐌼", "n": "𐌽", "j": "𐌾", "y": "𐌾",
+    "u": "𐌿", "p": "𐍀", "r": "𐍂", "s": "𐍃", "t": "𐍄", "w": "𐍅", "f": "𐍆", "o": "𐍉",
+    "v": "𐍅", "x": "𐍇",
+}
+_COPTIC = {
+    "sh": "ϣ", "kh": "ⲭ", "ph": "ⲫ", "th": "ⲑ", "ps": "ⲯ",
+    "a": "ⲁ", "b": "ⲃ", "g": "ⲅ", "d": "ⲇ", "e": "ⲉ", "z": "ⲍ", "ē": "ⲏ", "h": "ϩ",
+    "i": "ⲓ", "k": "ⲕ", "c": "ⲕ", "l": "ⲗ", "m": "ⲙ", "n": "ⲛ", "x": "ⲝ", "o": "ⲟ",
+    "p": "ⲡ", "r": "ⲣ", "s": "ⲥ", "t": "ⲧ", "y": "ⲩ", "u": "ⲩ", "f": "ϥ", "w": "ⲱ", "ō": "ⲱ",
+    "q": "ⲕ", "v": "ⲃ", "j": "ϫ",
+}
+
+
+def _syllabary(
+    text: str, vowels: str, table: dict[str, str], lone: dict[str, str], note: str
+) -> tuple[str, list[Mapping]]:
+    mappings: list[Mapping] = []
+    glyphs: list[str] = []
+    lower = text.lower()
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch.isspace():
+            glyphs.append(" ")
+            _emit(mappings, ch, "space", " ")
+            i += 1
+            continue
+        # Longest consonant cluster + vowel.
+        matched = False
+        for width in (3, 2, 1):
+            chunk = lower[i : i + width]
+            if chunk in table:
+                glyphs.append(table[chunk])
+                _emit(mappings, text[i : i + width], chunk, table[chunk], note)
+                i += width
+                matched = True
+                break
+        if matched:
+            continue
+        if lower[i] in lone:
+            # Bare consonant: supply the default vowel sign used by the syllabary.
+            key = lower[i] + "a" if lower[i] not in vowels else lower[i]
+            glyph = table.get(key) or lone[lower[i]]
+            glyphs.append(glyph)
+            _emit(mappings, ch, key, glyph, note + " Bare consonants take the default vowel.")
+            i += 1
+            continue
+        _emit(mappings, ch, "unmapped", "", "dropped")
+        i += 1
+    return "".join(glyphs), mappings
+
+
+def _linear_b_table() -> tuple[dict[str, str], dict[str, str]]:
+    pairs = {
+        "a": "𐀀", "e": "𐀁", "i": "𐀂", "o": "𐀃", "u": "𐀄",
+        "da": "𐀅", "de": "𐀆", "di": "𐀇", "do": "𐀈", "du": "𐀉",
+        "ja": "𐀊", "je": "𐀋", "jo": "𐀍", "ju": "𐀎",
+        "ka": "𐀏", "ke": "𐀐", "ki": "𐀑", "ko": "𐀒", "ku": "𐀓",
+        "ma": "𐀔", "me": "𐀕", "mi": "𐀖", "mo": "𐀗", "mu": "𐀘",
+        "na": "𐀙", "ne": "𐀚", "ni": "𐀛", "no": "𐀜", "nu": "𐀝",
+        "pa": "𐀞", "pe": "𐀟", "pi": "𐀠", "po": "𐀡", "pu": "𐀢",
+        "qa": "𐀣", "qe": "𐀤", "qi": "𐀥", "qo": "𐀦",
+        "ra": "𐀨", "re": "𐀩", "ri": "𐀪", "ro": "𐀫", "ru": "𐀬",
+        "sa": "𐀭", "se": "𐀮", "si": "𐀯", "so": "𐀰", "su": "𐀱",
+        "ta": "𐀲", "te": "𐀳", "ti": "𐀴", "to": "𐀵", "tu": "𐀶",
+        "wa": "𐀷", "we": "𐀸", "wi": "𐀹", "wo": "𐀺",
+        "za": "𐀼", "ze": "𐀽", "zo": "𐀿",
+    }
+    # Linear B writes Greek l- with r- signs, and has no separate b/g/ph series beyond p/k/q approximations.
+    for src, dst in (("l", "r"), ("b", "p"), ("g", "k"), ("c", "k"), ("f", "p"), ("v", "w"), ("h", "")):
+        for vowel in "aeiou":
+            if dst and dst + vowel in pairs:
+                pairs[src + vowel] = pairs[dst + vowel]
+            elif dst and dst + "a" in pairs:
+                pairs[src + vowel] = pairs[dst + "a"]
+        if dst and dst + "a" in pairs:
+            pairs[src] = pairs[dst + "a"]
+    lone = {ch: pairs.get(ch, pairs.get(ch + "a", "")) for ch in "aeioubcdfghjklmnpqrstvwxyz"}
+    return pairs, {k: v for k, v in lone.items() if v}
+
+
+def _cypriot_table() -> tuple[dict[str, str], dict[str, str]]:
+    pairs = {
+        "a": "𐠀", "e": "𐠁", "i": "𐠂", "o": "𐠃", "u": "𐠄",
+        "ja": "𐠅", "jo": "𐠈",
+        "ka": "𐠊", "ke": "𐠋", "ki": "𐠌", "ko": "𐠍", "ku": "𐠎",
+        "la": "𐠏", "le": "𐠐", "li": "𐠑", "lo": "𐠒", "lu": "𐠓",
+        "ma": "𐠔", "me": "𐠕", "mi": "𐠖", "mo": "𐠗", "mu": "𐠘",
+        "na": "𐠙", "ne": "𐠚", "ni": "𐠛", "no": "𐠜", "nu": "𐠝",
+        "pa": "𐠞", "pe": "𐠟", "pi": "𐠠", "po": "𐠡", "pu": "𐠢",
+        "ra": "𐠣", "re": "𐠤", "ri": "𐠥", "ro": "𐠦", "ru": "𐠧",
+        "sa": "𐠨", "se": "𐠩", "si": "𐠪", "so": "𐠫", "su": "𐠬",
+        "ta": "𐠭", "te": "𐠮", "ti": "𐠯", "to": "𐠰", "tu": "𐠱",
+        "wa": "𐠲", "we": "𐠳", "wi": "𐠴", "wo": "𐠵",
+        "xa": "𐠷", "xe": "𐠸", "za": "𐠼", "zo": "𐠿",
+    }
+    for src, dst in (
+        ("b", "p"),
+        ("g", "k"),
+        ("c", "k"),
+        ("d", "t"),
+        ("f", "p"),
+        ("h", ""),
+        ("l", "l"),
+        ("q", "k"),
+        ("v", "w"),
+    ):
+        for vowel in "aeiou":
+            if dst and dst + vowel in pairs:
+                pairs[src + vowel] = pairs[dst + vowel]
+            elif dst and dst + "a" in pairs:
+                pairs[src + vowel] = pairs[dst + "a"]
+    lone = {ch: pairs.get(ch, pairs.get(ch + "a", "")) for ch in "abcdefghijklmnopqrstuvwxyz"}
+    return pairs, {k: v for k, v in lone.items() if v}
+
+
+def _old_persian(text: str) -> tuple[str, list[Mapping]]:
+    pairs = {
+        "a": "𐎠", "i": "𐎡", "u": "𐎢", "e": "𐎡", "o": "𐎢",
+        "ka": "𐎣", "ku": "𐎤", "ki": "𐎣", "ke": "𐎣", "ko": "𐎤",
+        "ga": "𐎥", "gu": "𐎦", "gi": "𐎥", "ge": "𐎥", "go": "𐎦",
+        "xa": "𐎧", "ca": "𐎨", "ja": "𐎩", "ji": "𐎪",
+        "ta": "𐎫", "tu": "𐎬", "ti": "𐎫", "te": "𐎫", "to": "𐎬",
+        "da": "𐎭", "di": "𐎮", "du": "𐎯", "de": "𐎮", "do": "𐎯",
+        "tha": "𐎰", "pa": "𐎱", "ba": "𐎲", "fa": "𐎳",
+        "na": "𐎴", "nu": "𐎵", "ni": "𐎴", "ne": "𐎴", "no": "𐎵",
+        "ma": "𐎶", "mi": "𐎷", "mu": "𐎸", "me": "𐎷", "mo": "𐎸",
+        "ya": "𐎹", "va": "𐎺", "vi": "𐎻", "vu": "𐎺",
+        "ra": "𐎼", "ru": "𐎽", "ri": "𐎼", "re": "𐎼", "ro": "𐎽",
+        "la": "𐎾", "sa": "𐎿", "za": "𐏀", "sha": "𐏁", "ssa": "𐏂", "ha": "𐏃",
+    }
+    # Fill remaining CV guesses from the nearest attested Old Persian sign.
+    for cons, fallback in (
+        ("k", "ka"), ("g", "ga"), ("t", "ta"), ("d", "da"), ("p", "pa"), ("b", "ba"),
+        ("n", "na"), ("m", "ma"), ("r", "ra"), ("l", "la"), ("s", "sa"), ("z", "za"),
+        ("h", "ha"), ("y", "ya"), ("w", "va"), ("v", "va"), ("f", "fa"), ("c", "ca"),
+        ("j", "ja"), ("q", "ka"), ("x", "xa"),
+    ):
+        for vowel in "aeiou":
+            pairs.setdefault(cons + vowel, pairs[fallback])
+        pairs.setdefault(cons, pairs[fallback])
+    lone = {v: pairs[v] for v in "aeiou"}
+    glyphs, mappings = _syllabary(text.replace("sh", "sha"), "aeiou", pairs, lone, "Old Persian semi-syllabary.")
+    # Word divider between spaces.
+    glyphs = glyphs.replace(" ", " 𐏐 ")
+    return glyphs, mappings
+
+
+def _brahmi(text: str) -> tuple[str, list[Mapping]]:
+    cons = {
+        "kh": "𑀔", "gh": "𑀖", "ch": "𑀙", "jh": "𑀛", "th": "𑀣", "dh": "𑀥",
+        "ph": "𑀨", "bh": "𑀪", "sh": "𑀰",
+        "k": "𑀓", "g": "𑀕", "c": "𑀘", "j": "𑀚", "t": "𑀢", "d": "𑀤", "n": "𑀦",
+        "p": "𑀧", "b": "𑀩", "m": "𑀫", "y": "𑀬", "r": "𑀭", "l": "𑀮", "v": "𑀯", "w": "𑀯",
+        "s": "𑀲", "h": "𑀳", "f": "𑀨", "q": "𑀓", "z": "𑀚", "x": "𑀓𑁆𑀰",
+    }
+    vowels = {"a": "𑀅", "i": "𑀇", "u": "𑀉", "e": "𑀏", "o": "𑀑"}
+    marks = {"a": "", "i": "𑀺", "u": "𑀼", "e": "𑁂", "o": "𑁄"}
+    mappings: list[Mapping] = []
+    glyphs: list[str] = []
+    lower = text.lower()
+    i = 0
+    keys = sorted(cons, key=len, reverse=True)
+    while i < len(text):
+        if text[i].isspace():
+            glyphs.append(" ")
+            _emit(mappings, text[i], "space", " ")
+            i += 1
+            continue
+        matched = None
+        for key in keys:
+            if lower.startswith(key, i):
+                matched = key
+                break
+        if matched:
+            vowel = "a"
+            take = len(matched)
+            if i + take < len(lower) and lower[i + take] in marks:
+                vowel = lower[i + take]
+                take += 1
+            glyph = cons[matched] + marks[vowel]
+            glyphs.append(glyph)
+            _emit(mappings, text[i : i + take], matched + vowel, glyph, "Brahmi akshara.")
+            i += take
+            continue
+        if lower[i] in vowels:
+            glyphs.append(vowels[lower[i]])
+            _emit(mappings, text[i], lower[i], vowels[lower[i]], "Independent Brahmi vowel.")
+            i += 1
+            continue
+        _emit(mappings, text[i], "unmapped", "", "dropped")
+        i += 1
+    return "".join(glyphs), mappings
+
+
+def _old_turkic(text: str) -> tuple[str, list[Mapping]]:
+    front = set("eiöü")
+    mappings: list[Mapping] = []
+    glyphs: list[str] = []
+    lower = text.lower()
+    # Determine local harmony from the nearest vowel.
+    def is_front(index: int) -> bool:
+        for j in range(index, len(lower)):
+            if lower[j] in "aeiouöüı":
+                return lower[j] in front or lower[j] == "i"
+        for j in range(index - 1, -1, -1):
+            if lower[j] in "aeiouöüı":
+                return lower[j] in front or lower[j] == "i"
+        return False
+
+    table_back = {
+        "a": "𐰀", "i": "𐰃", "o": "𐰆", "u": "𐰆", "e": "𐰃",
+        "b": "𐰉", "g": "𐰍", "d": "𐰑", "k": "𐰴", "q": "𐰴", "l": "𐰞", "n": "𐰣",
+        "r": "𐰺", "s": "𐰽", "t": "𐱃", "y": "𐰖", "m": "𐰢", "p": "𐰯", "z": "𐰔",
+        "w": "𐰆", "v": "𐰉", "f": "𐰯", "h": "𐰴", "c": "𐰱", "j": "𐰖", "x": "𐰴",
+    }
+    table_front = dict(table_back)
+    table_front.update({
+        "b": "𐰋", "g": "𐰏", "d": "𐰓", "k": "𐰚", "l": "𐰠", "n": "𐰤",
+        "r": "𐰼", "s": "𐰾", "t": "𐱅", "y": "𐰘", "o": "𐰇", "u": "𐰇",
+    })
+    i = 0
+    while i < len(text):
+        if text[i].isspace():
+            glyphs.append(" ")
+            _emit(mappings, text[i], "space", " ")
+            i += 1
+            continue
+        if lower.startswith("sh", i):
+            glyph = "𐱁" if is_front(i) else "𐰿"
+            glyphs.append(glyph)
+            _emit(mappings, text[i : i + 2], "sh", glyph, "Orkhon sibilant.")
+            i += 2
+            continue
+        if lower.startswith("ng", i):
+            glyphs.append("𐰭")
+            _emit(mappings, text[i : i + 2], "ng", "𐰭", "Orkhon eng.")
+            i += 2
+            continue
+        ch = lower[i]
+        table = table_front if is_front(i) else table_back
+        if ch in table:
+            glyphs.append(table[ch])
+            harmony = "front" if is_front(i) else "back"
+            _emit(mappings, text[i], ch, table[ch], f"Orkhon {harmony}-vowel series.")
+        else:
+            _emit(mappings, text[i], "unmapped", "", "dropped")
+        i += 1
+    return "".join(glyphs), mappings
+
+
+def _anatolian(text: str) -> tuple[str, list[Mapping]]:
+    pairs = {
+        "a": "𔗷", "i": "𔓯", "u": "𔑺", "e": "𔓯", "o": "𔑺",
+        "ha": "𔓶", "hu": "𔕙", "hi": "𔓯", "he": "𔓯", "ho": "𔕙",
+        "ka": "𔗧", "ki": "𔗳", "ku": "𔗜", "ke": "𔗳", "ko": "𔗜",
+        "la": "𔗲", "li": "𔔹", "lu": "𔗲", "le": "𔔹", "lo": "𔗲",
+        "ma": "𔒄", "mi": "𔖻", "mu": "𔑾", "me": "𔖻", "mo": "𔑾",
+        "na": "𔐤", "ni": "𔗐", "nu": "𔒴", "ne": "𔗐", "no": "𔒴",
+        "pa": "𔕸", "pi": "𔑈", "pu": "𔕸", "pe": "𔑈", "po": "𔕸",
+        "ra": "𔖱", "ri": "𔖱", "ru": "𔖱", "re": "𔖱", "ro": "𔖱",
+        "sa": "𔗔", "su": "𔖢", "si": "𔗔", "se": "𔗔", "so": "𔖢",
+        "ta": "𔑯", "ti": "𔑣", "tu": "𔑯", "te": "𔑣", "to": "𔑯",
+        "wa": "𔗬", "wi": "𔗬", "wu": "𔗬", "we": "𔗬", "wo": "𔗬",
+        "za": "𔖩", "zi": "𔕠", "zu": "𔖩", "ze": "𔕠", "zo": "𔖩",
+    }
+    for src, dst in (("b", "p"), ("g", "k"), ("c", "k"), ("d", "t"), ("f", "p"), ("q", "k"), ("v", "w"), ("y", "i")):
+        for vowel in "aeiou":
+            pairs[src + vowel] = pairs.get(dst + vowel) or pairs.get(dst) or pairs[dst + "a"]
+    lone = {v: pairs[v] for v in "aeiou"}
+    for cons in "bcdfghjklmnpqrstvwxyz":
+        lone[cons] = pairs.get(cons + "a", pairs.get(cons + "i", ""))
+    return _syllabary(
+        text,
+        "aeiou",
+        pairs,
+        {k: v for k, v in lone.items() if v},
+        "Hieroglyphic Luwian phonetic approximation, not a full logographic spelling.",
+    )
+
+
+def _decorative_cipher(script: str, text: str) -> tuple[str, list[Mapping]]:
+    inventories = {
+        "linear_a": list("𐘀𐘁𐘂𐘃𐘄𐘅𐘆𐘇𐘈𐘉𐘊𐘋𐘌𐘍𐘎𐘏𐘐𐘑𐘒𐘓𐘔𐘕𐘖𐘗𐘘𐘙"),
+        "phaistos": list("𐇐𐇑𐇒𐇓𐇔𐇕𐇖𐇗𐇘𐇙𐇚𐇛𐇜𐇝𐇞𐇟𐇠𐇡𐇢𐇣𐇤𐇥𐇦𐇧𐇨𐇩"),
+        "rongorongo": [f"RR{i:02d}" for i in range(1, 9)],
+        "indus": [f"IN{i:02d}" for i in range(1, 8)],
+    }
+    signs = inventories[script]
+    mappings: list[Mapping] = []
+    glyphs: list[str] = []
+    for ch in text:
+        if ch.isspace():
+            glyphs.append(" ")
+            _emit(mappings, ch, "space", " ")
+            continue
+        idx = (ord(ch.lower()) - ord("a")) % len(signs) if ch.isalpha() else (ord(ch) % len(signs))
+        glyph = signs[idx]
+        glyphs.append(glyph)
+        _emit(mappings, ch, "cipher", glyph, "NON-HISTORICAL decorative cipher.")
+    joiner = " " if script in {"rongorongo", "indus"} else ""
+    # SVG scripts need space-separated tokens.
+    if script in {"rongorongo", "indus"}:
+        rendered = " ".join(g for g in glyphs if g != " ")
+    else:
+        rendered = joiner.join(glyphs) if joiner else "".join(glyphs)
+    return rendered, mappings
+
+
+def transliterate(script: str, text: str, decorative_cipher: bool = False) -> Transliteration:
+    info = get_script(script)
+    normalized = normalize_input(text)
+    if info.kind == "undeciphered" or script in UNDECIPHERED:
+        if not decorative_cipher:
+            raise ValueError(
+                f"{info.name} is undeciphered. Use a scholarly preset, or pass --decorative-cipher "
+                "for a clearly labelled non-historical cipher."
+            )
+        glyphs, mappings = _decorative_cipher(script, normalized)
+        result = Transliteration(
+            script=script,
+            source=text,
+            normalized=normalized,
+            glyphs=glyphs,
+            mappings=mappings,
+            historical=False,
+            label="NON-HISTORICAL decorative cipher; the script remains undeciphered.",
+        )
+    else:
+        handlers = {
+            "latin": _latin,
+            "greek": _greek,
+            "runic": _runic,
+            "phoenician": lambda s: _abjad(s, _PHOENICIAN, "Phoenician abjad; vowels use matres lectionis."),
+            "aramaic": lambda s: _abjad(s, _ARAMAIC, "Imperial Aramaic abjad; vowels use matres lectionis."),
+            "ugaritic": lambda s: _abjad(s, _UGARITIC, "Ugaritic alphabet; aleph signs carry the vowels."),
+            "egyptian": lambda s: _abjad(s, _EGYPTIAN, "Egyptian uniliteral signs, suitable for a cartouche."),
+            "ogham": lambda s: _abjad(s, _OGHAM, "Ogham letter names."),
+            "old_italic": lambda s: _abjad(s, _OLD_ITALIC, "Old Italic / Etruscan letters."),
+            "gothic": lambda s: _abjad(s, _GOTHIC, "Gothic alphabet."),
+            "coptic": lambda s: _abjad(s, _COPTIC, "Coptic letters."),
+            "linear_b": lambda s: _syllabary(s, "aeiou", *_linear_b_table(), "Linear B syllabary."),
+            "cypriot": lambda s: _syllabary(s, "aeiou", *_cypriot_table(), "Cypriot syllabary."),
+            "old_persian": _old_persian,
+            "brahmi": _brahmi,
+            "old_turkic": _old_turkic,
+            "anatolian": _anatolian,
+            "cuneiform": lambda s: _abjad(
+                s,
+                {chr(c): "𒀀" for c in range(ord("a"), ord("z") + 1)},
+                "Sumero-Akkadian is logo-syllabic; arbitrary Latin is not auto-spelled. Use a scholarly preset.",
+            ),
+        }
+        if script == "cuneiform":
+            raise ValueError(
+                "Sumero-Akkadian cuneiform is logo-syllabic. Use a scholarly preset or native cuneiform text."
+            )
+        if script not in handlers:
+            raise ValueError(f"No transliterator for script {script!r}")
+        glyphs, mappings = handlers[script](normalized)
+        glyphs = re.sub(r" +", " ", glyphs).strip()
+        result = Transliteration(
+            script=script,
+            source=text,
+            normalized=normalized,
+            glyphs=glyphs,
+            mappings=mappings,
+            historical=True,
+            label="Phonetic transliteration for inscription; not a claim of ancient orthography for modern names.",
+        )
+    preferred = None if info.font_key == "svg" else info.font_key
+    if info.font_key != "svg":
+        missing = missing_glyphs(result.glyphs, preferred)
+        if missing:
+            raise ValueError(f"Transliteration produced uncovered glyphs: {missing}")
+        assert_text_covered(result.glyphs, preferred)
+    if not result.glyphs.strip():
+        raise ValueError("Transliteration produced no glyphs")
+    return result
+
+
+def reverse_phonetic(script: str, glyphs: str) -> str:
+    """Map glyphs back to the phonetic keys used by the transliterator, where unique."""
+    tables: dict[str, dict[str, str]] = {
+        "runic": {
+            "ᚠ": "f", "ᚢ": "u", "ᚦ": "th", "ᚨ": "a", "ᚱ": "r", "ᚲ": "k", "ᚷ": "g", "ᚹ": "w",
+            "ᚺ": "h", "ᚾ": "n", "ᛁ": "i", "ᛃ": "j", "ᛇ": "ï", "ᛈ": "p", "ᛉ": "z", "ᛊ": "s",
+            "ᛏ": "t", "ᛒ": "b", "ᛖ": "e", "ᛗ": "m", "ᛚ": "l", "ᛜ": "ng", "ᛞ": "d", "ᛟ": "o",
+        },
+        "phoenician": {v: k for k, v in _PHOENICIAN.items() if len(k) == 1},
+        "ugaritic": {v: k for k, v in _UGARITIC.items() if len(k) == 1},
+        "gothic": {v: k for k, v in _GOTHIC.items() if len(k) == 1},
+        "old_italic": {v: k for k, v in _OLD_ITALIC.items() if len(k) == 1},
+        "ogham": {v: k for k, v in _OGHAM.items() if len(k) == 1},
+        "latin": {chr(c): chr(c).lower() for c in range(ord("A"), ord("Z") + 1)} | {"V": "u"},
+    }
+    table = tables.get(script)
+    if table is None:
+        raise ValueError(f"No reverse phonetic map for {script}")
+    out: list[str] = []
+    for ch in glyphs:
+        if ch.isspace():
+            out.append(" ")
+        elif ch in table:
+            out.append(table[ch])
+        else:
+            out.append("?")
+    return "".join(out)

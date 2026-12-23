@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 import numpy as np
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont, features
+from PIL import Image, ImageDraw, ImageFont, ImageOps, features
 from scipy.ndimage import gaussian_filter, maximum_filter
 
 from lapidary.fonts import assert_text_covered, font_key_for_char, font_path, pil_font
@@ -61,6 +61,8 @@ def _measure(text: str, size: int, preferred: str | None) -> tuple[int, int]:
     width = 0
     height = size
     for ch in text:
+        if ch in "\n\r":
+            continue
         key = font_key_for_char(ch, preferred) or "sans"
         font = pil_font(key, size)
         bbox = font.getbbox(ch)
@@ -105,6 +107,8 @@ def _draw_run(
     advances: list[tuple[str, ImageFont.FreeTypeFont, int]] = []
     total = 0
     for ch in chars:
+        if ch in "\n\r":
+            continue
         key = font_key_for_char(ch, preferred) or "sans"
         font = pil_font(key, size)
         bbox = font.getbbox(ch if ch != " " else "n")
@@ -160,9 +164,8 @@ def raster_lines(
     for line in lines:
         lw, _ = _measure(line, size, preferred)
         if direction == "rtl":
-            x = (width + lw) // 2
-            # Draw RTL by placing the run so its right edge matches.
-            run_w = _draw_run(draw, line, (0, 0), size, preferred, "ltr")
+            # Measure without inking the origin; the earlier dummy draw left a ghost line.
+            run_w = _measure(line, size, preferred)[0]
             x = (width - run_w) // 2
             _draw_run(draw, line, (x, y), size, preferred, "rtl")
         else:
@@ -181,6 +184,189 @@ def raster_lines(
     mask = np.asarray(image, dtype=np.float32) / 255.0
     mask = gaussian_filter(mask, sigma=0.45)
     return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=boxes)
+
+
+MIRROR_SCRIPTS = {"greek", "latin", "old_italic", "anatolian"}
+
+
+def _wrap_lines(text: str, width_chars: int) -> list[str]:
+    if "\n" in text:
+        return [ln for ln in text.splitlines() if ln.strip()]
+    words = text.split()
+    if len(words) > 1:
+        lines: list[str] = []
+        current = ""
+        for word in words:
+            trial = word if not current else current + " " + word
+            if len(trial) <= width_chars:
+                current = trial
+            else:
+                if current:
+                    lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+        return lines or [text]
+    chars = [ch for ch in text if not ch.isspace()]
+    if len(chars) <= width_chars:
+        return [text]
+    return ["".join(chars[i : i + width_chars]) for i in range(0, len(chars), width_chars)]
+
+
+def _char_advance(ch: str, size: int, preferred: str | None) -> int:
+    if ch == " ":
+        return max(size // 3, 4)
+    key = font_key_for_char(ch, preferred) or "sans"
+    bbox = pil_font(key, size).getbbox(ch)
+    return max(bbox[2] - bbox[0], int(size * 0.28)) + max(1, size // 18)
+
+
+def _draw_mirrored_run(
+    image: Image.Image,
+    text: str,
+    xy: tuple[int, int],
+    size: int,
+    preferred: str | None,
+) -> int:
+    """Draw a right-to-left run with each letter mirrored, as on archaic boustrophedon stone."""
+    x, y = xy
+    cursor = x
+    for ch in reversed(list(text)):
+        adv = _char_advance(ch, size, preferred)
+        if ch != " ":
+            key = font_key_for_char(ch, preferred) or "sans"
+            font = pil_font(key, size)
+            bbox = font.getbbox(ch)
+            gw = max(1, bbox[2] - bbox[0])
+            gh = max(1, bbox[3] - bbox[1])
+            glyph = Image.new("L", (gw + 4, gh + 4), 0)
+            ImageDraw.Draw(glyph).text((2 - bbox[0], 2 - bbox[1]), ch, font=font, fill=255)
+            glyph = ImageOps.mirror(glyph)
+            image.paste(glyph, (int(cursor), int(y + bbox[1] - 2)), glyph)
+        cursor += adv
+    return cursor - x
+
+
+def raster_boustrophedon(
+    text: str,
+    width: int,
+    height: int,
+    preferred: str | None,
+    script: str = "",
+    start_rtl: bool = False,
+    margin: float = 0.10,
+) -> GlyphMask:
+    """Alternate line direction, reversing and optionally mirroring the return lines."""
+    assert_text_covered(text, preferred)
+    lines = _wrap_lines(text, 14)
+    if not lines:
+        raise ValueError("Inscription text is empty")
+    image = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(image)
+    inner_w = int(width * (1 - 2 * margin))
+    inner_h = int(height * (1 - 2 * margin))
+    size = max(12, int(inner_h / (len(lines) * 1.35)))
+    for _ in range(24):
+        widest = max(_measure(ln, size, preferred)[0] for ln in lines)
+        if widest <= inner_w and size * len(lines) * 1.25 <= inner_h:
+            break
+        size = max(10, int(size * 0.92))
+    line_gap = int(size * 1.28)
+    block_h = line_gap * len(lines)
+    y = (height - block_h) // 2
+    boxes: list[tuple[int, int, int, int]] = []
+    mirror = script in MIRROR_SCRIPTS
+    for i, line in enumerate(lines):
+        rtl = start_rtl ^ (i % 2 == 1)
+        lw, _ = _measure(line, size, preferred)
+        if rtl:
+            x = (width - lw) // 2
+            if mirror:
+                _draw_mirrored_run(image, line, (x, y), size, preferred)
+            else:
+                _draw_run(draw, line, (x, y), size, preferred, "rtl")
+        else:
+            x = (width - lw) // 2
+            _draw_run(draw, line, (x, y), size, preferred, "ltr")
+        boxes.append((x, y, x + lw, y + size))
+        y += line_gap
+    mask = np.asarray(image, dtype=np.float32) / 255.0
+    mask = gaussian_filter(mask, sigma=0.45)
+    return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=boxes)
+
+
+def raster_vertical(
+    text: str,
+    width: int,
+    height: int,
+    preferred: str | None,
+    columns_rtl: bool = True,
+    upward: bool = False,
+    margin: float = 0.10,
+) -> GlyphMask:
+    """Stack glyphs in vertical columns. Egyptian columns run right to left; Ogham reads upward."""
+    assert_text_covered(text, preferred)
+    if "\n" in text:
+        columns = [ln.replace(" ", "") for ln in text.splitlines() if ln.strip()]
+    else:
+        chars = [ch for ch in text if not ch.isspace()]
+        col_h = max(1, min(8, len(chars)))
+        columns = ["".join(chars[i : i + col_h]) for i in range(0, len(chars), col_h)]
+    if not columns:
+        raise ValueError("Inscription text is empty")
+    image = Image.new("L", (width, height), 0)
+    inner_h = int(height * (1 - 2 * margin))
+    longest = max(len(col) for col in columns)
+    size = max(12, int(inner_h / (longest * 1.22)))
+    for _ in range(16):
+        if size * longest * 1.18 <= inner_h and size * len(columns) * 1.35 <= width * (1 - 2 * margin):
+            break
+        size = max(10, int(size * 0.92))
+    glyph_h = int(size * 1.16)
+    block_h = glyph_h * longest
+    col_w = int(size * 1.28)
+    block_w = col_w * len(columns)
+    y0 = (height - block_h) // 2
+    x0 = (width - block_w) // 2
+    boxes: list[tuple[int, int, int, int]] = []
+    order = list(range(len(columns)))
+    if columns_rtl:
+        order = list(reversed(order))
+    for slot, col_index in enumerate(order):
+        column = columns[col_index]
+        cx = x0 + slot * col_w + col_w // 2
+        for gi, ch in enumerate(column):
+            row = (longest - 1 - gi) if upward else gi
+            cy = y0 + row * glyph_h + glyph_h // 2
+            _draw_glyph_centered(ImageDraw.Draw(image), ch, cx, cy, size, preferred)
+        boxes.append((cx - col_w // 2, y0, cx + col_w // 2, y0 + block_h))
+    mask = np.asarray(image, dtype=np.float32) / 255.0
+    mask = gaussian_filter(mask, sigma=0.42)
+    return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=boxes)
+
+
+def raster_ogham_stem(
+    text: str,
+    width: int,
+    height: int,
+    preferred: str | None,
+) -> GlyphMask:
+    """Draw Ogham on a vertical stem, reading upward as on a standing stone."""
+    cleaned = "".join(ch for ch in text if not ch.isspace())
+    assert_text_covered(cleaned, preferred)
+    # Render the stem horizontally, then rotate so the first letter sits at the bottom.
+    line = raster_lines(cleaned, height, width, preferred, direction="ltr", margin=0.08)
+    rotated = np.rot90(line.mask, k=1)
+    image = Image.fromarray(np.clip(rotated * 255, 0, 255).astype(np.uint8), mode="L")
+    fitted = Image.new("L", (width, height), 0)
+    scale = min(width / image.size[0], height / image.size[1]) * 0.92
+    resized = image.resize(
+        (max(2, int(image.size[0] * scale)), max(2, int(image.size[1] * scale))),
+        Image.Resampling.BICUBIC,
+    )
+    fitted.paste(resized, ((width - resized.size[0]) // 2, (height - resized.size[1]) // 2))
+    mask = np.asarray(fitted, dtype=np.float32) / 255.0
+    return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=[])
 
 
 def _archimedes_samples(

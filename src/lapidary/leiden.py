@@ -1,0 +1,176 @@
+"""Leiden Conventions parser and physical lacuna rendering."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import gaussian_filter
+
+from lapidary.glyphs import GlyphMask, _draw_run, _measure
+from lapidary.noise import fbm
+
+
+@dataclass
+class LeidenSegment:
+    kind: str
+    text: str
+
+
+@dataclass
+class LeidenEdition:
+    source: str
+    plain: str
+    segments: list[LeidenSegment]
+    leiden: str
+
+
+_TOKEN = re.compile(
+    r"\[\.\.\.\]|\[…\]|\.\.\.|…|\[(?P<restored>[^\]]*)\]|⟨(?P<supplied>[^⟩]*)⟩|<(?P<supplied2>[^>]*)>|"
+    r"\{(?P<superfluous>[^}]*)\}|(?P<plain>[^\[\]⟨⟩<>{}]+)"
+)
+
+
+def parse_leiden(text: str) -> LeidenEdition:
+    segments: list[LeidenSegment] = []
+    for match in _TOKEN.finditer(text):
+        raw = match.group(0)
+        if raw in {"...", "…", "[...]", "[…]"}:
+            segments.append(LeidenSegment("lost", ""))
+        elif match.group("restored") is not None:
+            body = match.group("restored")
+            if body.strip(".- ") == "":
+                segments.append(LeidenSegment("lost", ""))
+            else:
+                segments.append(LeidenSegment("restored", body))
+        elif match.group("supplied") is not None or match.group("supplied2") is not None:
+            segments.append(LeidenSegment("supplied", match.group("supplied") or match.group("supplied2") or ""))
+        elif match.group("superfluous") is not None:
+            segments.append(LeidenSegment("superfluous", match.group("superfluous")))
+        else:
+            segments.append(LeidenSegment("plain", match.group("plain") or ""))
+    plain = "".join(seg.text for seg in segments if seg.kind != "lost")
+    return LeidenEdition(source=text, plain=plain, segments=segments, leiden=text)
+
+
+def _edition_lines(edition: LeidenEdition) -> list[list[tuple[str, str]]]:
+    lines: list[list[tuple[str, str]]] = [[]]
+    for seg in edition.segments:
+        if seg.kind == "lost":
+            lines[-1].append(("lost", ""))
+            continue
+        parts = seg.text.split("\n")
+        for i, part in enumerate(parts):
+            if part:
+                lines[-1].append((seg.kind, part))
+            if i < len(parts) - 1:
+                lines.append([])
+    return [line for line in lines if line]
+
+
+def _line_width(line: list[tuple[str, str]], size: int, gap_w: int, preferred: str | None) -> int:
+    total = 0
+    for kind, text in line:
+        total += int(gap_w * 1.7) if kind == "lost" else _measure(text, size, preferred)[0]
+    return total
+
+
+def raster_leiden(
+    edition: LeidenEdition,
+    width: int,
+    height: int,
+    preferred: str | None,
+    direction: str = "ltr",
+) -> tuple[GlyphMask, list[tuple[int, int, int, int]]]:
+    """Lay out an edition and return gap boxes for lost passages."""
+    if not edition.plain.strip() and not any(seg.kind == "lost" for seg in edition.segments):
+        raise ValueError("Leiden edition is empty")
+    image = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(image)
+    lines = _edition_lines(edition)
+    size = max(16, int(height * 0.16))
+    gap_w = size
+    for _ in range(16):
+        widest = max((_line_width(line, size, gap_w, preferred) for line in lines), default=0)
+        if widest <= width * 0.86 and size * len(lines) * 1.35 <= height * 0.82:
+            break
+        size = max(12, int(size * 0.9))
+        gap_w = size
+    line_gap = int(size * 1.35)
+    block_h = line_gap * len(lines)
+    y = (height - block_h) // 2
+    gaps: list[tuple[int, int, int, int]] = []
+    boxes: list[tuple[int, int, int, int]] = []
+    draw_dir = "rtl" if direction == "rtl" else "ltr"
+    for line in lines:
+        total = _line_width(line, size, gap_w, preferred)
+        x = max(8, (width - total) // 2)
+        ordered = list(reversed(line)) if draw_dir == "rtl" else line
+        if draw_dir == "rtl":
+            x = min(width - 8, (width + total) // 2)
+        for kind, text in ordered:
+            if kind == "lost":
+                lost_w = int(gap_w * 1.7)
+                if draw_dir == "rtl":
+                    x -= lost_w
+                    gaps.append((x, y - size // 4, x + lost_w, y + size + size // 4))
+                else:
+                    gaps.append((x, y - size // 4, x + lost_w, y + size + size // 4))
+                    x += lost_w
+                continue
+            lw, _ = _measure(text, size, preferred)
+            if draw_dir == "rtl":
+                x -= lw
+                _draw_run(draw, text, (x, y), size, preferred, "rtl")
+                boxes.append((x, y, x + lw, y + size))
+            else:
+                _draw_run(draw, text, (x, y), size, preferred, "ltr")
+                boxes.append((x, y, x + lw, y + size))
+                x += lw
+            if kind == "superfluous" and boxes:
+                x0, y0, x1, y1 = boxes[-1]
+                draw.line((x0, (y0 + y1) // 2, x1, (y0 + y1) // 2), fill=220, width=max(2, size // 16))
+            if kind in {"restored", "supplied"} and boxes:
+                x0, _y0, x1, y1 = boxes[-1]
+                draw.line((x0, y1 + 2, x1, y1 + 2), fill=160, width=1)
+        y += line_gap
+    mask = np.asarray(image, dtype=np.float32) / 255.0
+    mask = gaussian_filter(mask, sigma=0.4)
+    return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=boxes), gaps
+
+
+def apply_lacunae(
+    rgb: np.ndarray,
+    height: np.ndarray,
+    gaps: list[tuple[int, int, int, int]],
+    seed: int = 5,
+    clay: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Turn lost passages into weathered chips or eroded clay."""
+    if not gaps:
+        return rgb, height
+    h, w = height.shape
+    rgb = rgb.copy()
+    height = height.copy()
+    for i, (x0, y0, x1, y1) in enumerate(gaps):
+        x0 = max(0, x0)
+        y0 = max(0, y0)
+        x1 = min(w, x1)
+        y1 = min(h, y1)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        gh, gw = y1 - y0, x1 - x0
+        noise = fbm(gh, gw, seed + 17 * i, octaves=4, scale=10)
+        chip = np.clip((noise - 0.38) * 2.2, 0, 1)
+        chip = gaussian_filter(chip, sigma=0.8)
+        if clay:
+            rgb[y0:y1, x0:x1] *= (1.0 - 0.35 * chip)[..., None]
+            height[y0:y1, x0:x1] -= 0.10 * chip
+        else:
+            broken = np.array([0.28, 0.26, 0.24], dtype=np.float32)
+            patch = rgb[y0:y1, x0:x1]
+            rgb[y0:y1, x0:x1] = patch * (1.0 - 0.88 * chip)[..., None] + broken * (0.88 * chip)[..., None]
+            height[y0:y1, x0:x1] -= 0.32 * chip
+    return np.clip(rgb, 0, 1), height
