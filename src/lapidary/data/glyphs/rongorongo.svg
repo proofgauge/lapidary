@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 100">
+  <!-- Original vector signs after published Rongorongo shapes. Undeciphered. -->
+  <g id="RR01" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="50" cy="52" rx="16" ry="22"/>
+    <circle cx="50" cy="28" r="10"/>
+    <path d="M38 70 Q50 82 62 70"/>
+  </g>
+  <g id="RR02" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M120 78 L150 22 L180 78"/>
+    <path d="M132 58 H168"/>
+    <circle cx="150" cy="40" r="5" fill="#000" stroke="none"/>
+  </g>
+  <g id="RR03" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M230 30 Q250 18 270 30 Q250 78 230 30"/>
+    <path d="M250 34 V70"/>
+  </g>
+  <g id="RR04" fill="none" stroke="#000" stroke-width="3">
+    <circle cx="350" cy="50" r="22"/>
+    <path d="M350 28 V72 M328 50 H372"/>
+  </g>
+  <g id="RR05" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M420 70 C430 30, 470 30, 480 70"/>
+    <path d="M430 52 H470"/>
+    <circle cx="450" cy="28" r="7"/>
+  </g>
+  <g id="RR06" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M530 25 V75"/>
+    <path d="M530 40 H560"/>
+    <path d="M530 58 H555"/>
+    <circle cx="568" cy="40" r="6"/>
+  </g>
+  <g id="RR07" fill="none" stroke="#000" stroke-width="3">
+    <path d="M620 70 L650 25 L680 70 Z"/>
+    <path d="M635 70 V48 H665 V70"/>
+  </g>
+  <g id="RR08" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M730 30 Q760 50 730 70"/>
+    <path d="M750 30 Q780 50 750 70"/>
+  </g>
+</svg>

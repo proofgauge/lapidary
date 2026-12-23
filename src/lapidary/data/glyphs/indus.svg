@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 100">
+  <!-- Original vector signs after published Indus seal shapes. Undeciphered. -->
+  <g id="IN01" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M20 50 Q50 20 80 50 Q50 80 20 50"/>
+    <path d="M80 50 L95 38 M80 50 L95 62"/>
+    <circle cx="42" cy="50" r="3" fill="#000" stroke="none"/>
+  </g>
+  <g id="IN02" fill="none" stroke="#000" stroke-width="3">
+    <path d="M130 25 H180 V75 H130 Z"/>
+    <path d="M130 40 H180 M155 25 V75"/>
+  </g>
+  <g id="IN03" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M220 75 V30"/>
+    <path d="M220 30 H255"/>
+    <path d="M255 30 V50"/>
+    <circle cx="220" cy="30" r="4" fill="#000" stroke="none"/>
+  </g>
+  <g id="IN04" fill="none" stroke="#000" stroke-width="3">
+    <path d="M300 70 L325 25 L350 70 Z"/>
+    <path d="M312 70 V52 H338 V70"/>
+  </g>
+  <g id="IN05" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M390 30 Q420 50 390 70"/>
+    <path d="M410 30 Q440 50 410 70"/>
+    <path d="M400 50 H455"/>
+  </g>
+  <g id="IN06" fill="none" stroke="#000" stroke-width="3">
+    <circle cx="510" cy="50" r="20"/>
+    <path d="M510 30 V70"/>
+  </g>
+  <g id="IN07" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+    <path d="M570 70 L600 28 L630 70"/>
+    <path d="M582 52 H618"/>
+  </g>
+</svg>
