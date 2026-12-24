@@ -21,7 +21,14 @@ from lapidary.glyphs import (
 from lapidary.greek_uncial import raster_greek_uncial
 from lapidary.hebrew_hand import raster_qumran_hebrew
 from lapidary.inscribe import render_inscribed
-from lapidary.leiden import apply_lacunae, parse_leiden, raster_leiden
+from lapidary.leiden import (
+    LeidenEdition,
+    LeidenSegment,
+    apply_lacunae,
+    display_edition,
+    parse_leiden,
+    raster_leiden,
+)
 from lapidary.materials import make_surface
 from lapidary.orthography import apply_orthography, default_period, is_greek_uncial_period
 from lapidary.perspective import load_rgb, parse_quad, warp_onto
@@ -118,6 +125,7 @@ class RenderResult:
     source: str = ""
     source_notes: str = ""
     text_conversion: str = ""
+    leiden_edition: LeidenEdition | None = None
 
     @property
     def source_description(self) -> str:
@@ -204,15 +212,36 @@ def _prepare_text_with_provenance(
 ) -> tuple[str, str, str, list[dict[str, str]], object, str]:
     """Return render text, transliteration, Leiden source, mapping, edition and conversion kind."""
     effective_period = _resolve_period(request, info, preset)
-    text = apply_orthography(
-        info.id,
-        text,
-        period=effective_period,
-        vocalization=request.vocalization,
-        scriptio_continua=request.scriptio_continua,
+    raw_text = text
+
+    def normalize(value: str) -> str:
+        return apply_orthography(
+            info.id,
+            value,
+            period=effective_period,
+            vocalization=request.vocalization,
+            scriptio_continua=request.scriptio_continua,
+        )
+
+    # Greek uncial / Greek or Latin scriptio continua can remove Leiden syntax.
+    # Normalize the typed content, not the markup. Other scripts (notably Hebrew
+    # with word-final forms) retain their existing whole-string normalization.
+    protect = info.id in {"greek", "latin"} and (
+        request.scriptio_continua or (info.id == "greek" and is_greek_uncial_period(effective_period))
     )
-    leiden_on = request.leiden or _looks_like_leiden(text)
-    edition = parse_leiden(text) if leiden_on else None
+    raw_leiden_on = request.leiden or _looks_like_leiden(raw_text) or (protect and "\u0323" in raw_text)
+    if protect and raw_leiden_on:
+        original = parse_leiden(raw_text)
+        edition = display_edition(
+            raw_text, [LeidenSegment(seg.kind, normalize(seg.text)) for seg in original.segments]
+        )
+    else:
+        text = normalize(raw_text)
+        leiden_on = request.leiden or _looks_like_leiden(text)
+        edition = parse_leiden(text) if leiden_on else None
+        if edition is not None:
+            # Keep the unmodified input while retaining the existing display markup.
+            edition.source = raw_text
     working = edition.plain if edition else text
     # A preset may supply rendering defaults without supplying the inscription text.
     translit = preset.transliteration if preset and request.text is None else ""
@@ -225,28 +254,35 @@ def _prepare_text_with_provenance(
     )
     if should_transliterate:
         if edition:
-            pieces: list[str] = []
-            rebuilt = []
+            rebuilt: list[LeidenSegment] = []
+            translit_parts: list[str] = []
+            cipher_label = ""
             for seg in edition.segments:
-                if seg.kind == "lost" or not seg.text:
+                if seg.kind == "lost" or not seg.text.strip():
                     rebuilt.append(seg)
+                    if seg.kind not in {"lost", "erased"}:
+                        translit_parts.append(seg.text)
                     continue
-                converted = transliterate(info.id, seg.text, decorative_cipher=request.decorative_cipher)
+                # Transliteration strips exterior whitespace. Restore it to keep
+                # rendered word/line boundaries across separate editorial segments.
+                leading = seg.text[: len(seg.text) - len(seg.text.lstrip())]
+                trailing = seg.text[len(seg.text.rstrip()) :]
+                converted = transliterate(
+                    info.id, seg.text.strip(), decorative_cipher=request.decorative_cipher
+                )
                 conversion = "phonetic" if converted.historical else "decorative-cipher"
-                rebuilt.append(type(seg)(seg.kind, converted.glyphs))
-                pieces.append(converted.glyphs)
+                rebuilt.append(LeidenSegment(seg.kind, leading + converted.glyphs + trailing))
                 mapping.extend(
                     {"source": m.source, "phonetic": m.phonetic, "glyph": m.glyph, "note": m.note}
                     for m in converted.mappings
                 )
-                translit = converted.normalized if converted.historical else converted.label
-            edition = type(edition)(
-                source=edition.source,
-                plain="".join(pieces),
-                segments=rebuilt,
-                leiden=edition.leiden,
-            )
+                if seg.kind != "erased":
+                    translit_parts.append(leading + converted.normalized + trailing)
+                if not converted.historical:
+                    cipher_label = converted.label
+            edition = display_edition(edition.source, rebuilt)
             working = edition.plain
+            translit = cipher_label or "".join(translit_parts).strip()
         else:
             converted = transliterate(info.id, working, decorative_cipher=request.decorative_cipher)
             conversion = "phonetic" if converted.historical else "decorative-cipher"
@@ -258,7 +294,8 @@ def _prepare_text_with_provenance(
             ]
             if not converted.historical:
                 translit = converted.label
-    leiden_src = edition.leiden if edition else ""
+    # Public raw input remains distinct from the typed display edition.
+    leiden_src = edition.source if edition else ""
     return working, translit, leiden_src, mapping, edition, conversion
 
 
@@ -487,6 +524,7 @@ def render_still(request: RenderRequest) -> RenderResult:
         source=content_preset.source if content_preset else "",
         source_notes=content_preset.notes if content_preset else "",
         text_conversion=conversion,
+        leiden_edition=edition,
     )
 
 
