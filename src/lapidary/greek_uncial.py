@@ -1,6 +1,6 @@
-"""4th-century Greek Biblical Uncial (Codex Sinaiticus) calligraphic renderer.
+"""Procedural Greek Biblical majuscule renderer inspired by Codex Sinaiticus.
 
-Authentic Biblical Majuscule hallmarks:
+These illustrative design choices are not measured tracings of the manuscript:
 - Zero modern serifs or feet.
 - Rounded lunate epsilon (Є) and lunate sigma (Ϲ).
 - Wide, low rounded uncial omega shaped like ω (not modern Ω).
@@ -34,7 +34,7 @@ class UncialStroke:
 
 @dataclass(frozen=True)
 class UncialGlyph:
-    """Codex Sinaiticus majuscule glyph definition."""
+    """Procedural glyph definition for the manuscript-inspired Greek majuscule style."""
 
     width: float
     strokes: tuple[UncialStroke, ...]
@@ -81,7 +81,7 @@ def _line(x0: float, y0: float, x1: float, y1: float, nib_scale: float = 1.0, th
     )
 
 
-# Full 4th-century Codex Sinaiticus Biblical Uncial alphabet (zero serifs, lunate Є/Ϲ, ω-shaped Ω).
+# Illustrative Greek majuscule alphabet (zero serifs, lunate Є/Ϲ, ω-shaped Ω).
 SINAITICUS_GLYPHS: dict[str, UncialGlyph] = {
     "Α": UncialGlyph(
         width=0.90,
@@ -267,7 +267,7 @@ SINAITICUS_GLYPHS: dict[str, UncialGlyph] = {
     ),
 }
 
-# Aliases so both Ε/Є and Σ/Ϲ render identically as Sinaiticus lunate forms.
+# Aliases so both Ε/Є and Σ/Ϲ render identically in this illustrative style.
 SINAITICUS_GLYPHS["Є"] = SINAITICUS_GLYPHS["Ε"]
 SINAITICUS_GLYPHS["Σ"] = SINAITICUS_GLYPHS["Ϲ"]
 
@@ -282,7 +282,7 @@ def _eval_bezier(pts: tuple[tuple[float, float], ...], n: int) -> tuple[np.ndarr
 
 
 def _render_uncial_glyph(ch: str, body_h: int, ss: int) -> tuple[Image.Image, int, int, int]:
-    """Render one Codex Sinaiticus majuscule glyph at supersampled resolution.
+    """Render one procedural majuscule glyph at supersampled resolution.
 
     Returns (glyph_img, draw_w, top_offset_y, pad).
     """
@@ -330,7 +330,7 @@ def _render_uncial_glyph(ch: str, body_h: int, ss: int) -> tuple[Image.Image, in
         n_samples = max(28, int(body_h * 0.95))
         xs, ys = _eval_bezier(st.points, n_samples)
         if st.thin_override:
-            # Thin up-right diagonal (like left leg of Sinaiticus Α, Δ, Λ, Χ).
+            # Illustrative thin up-right diagonal (left leg of Α, Δ, Λ, Χ).
             rx = max(0.9, body_h * 0.023) * st.nib_scale
             ry = max(0.9, body_h * 0.023) * st.nib_scale
             off_x = rx * cos_t
@@ -374,7 +374,7 @@ def raster_greek_uncial(
     margin: float = 0.11,
     supersample: int = UNCIAL_SUPERSAMPLE,
 ) -> GlyphMask:
-    """Render 4th-century Codex Sinaiticus Greek Biblical Uncial with ROI 4x supersampling."""
+    """Render Sinaiticus-inspired Greek majuscule with ROI 4x supersampling."""
     ss = max(3, int(supersample))
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
@@ -424,7 +424,7 @@ def raster_greek_uncial(
                 glyph_cache[ch] = cached
             base_im, draw_w, top_off, pad = cached
 
-            # Very subtle organic manuscript ink density & micro-variation (Sinaiticus is famously regular).
+            # Illustrative ink-density and placement micro-variation (not calibrated to measured ink).
             density = float(rng.uniform(0.90, 1.0))
             jitter_y = int(round(rng.uniform(-0.35, 0.35) * ss))
             arr = np.asarray(base_im, dtype=np.float32) * density
