@@ -166,6 +166,16 @@ def _looks_like_leiden(text: str) -> bool:
     return any(token in text for token in ("[", "]", "...", "…", "⟨", "⟩", "<", ">", "{", "}"))
 
 
+def _has_leiden_abbreviation(text: str) -> bool:
+    # Use the actual parser's abbreviation nodes; nested syntax is not supported.
+    if "(" not in text or ")" not in text:
+        return False
+    return any(
+        seg.kind == "abbreviation" and seg.text.strip() and "(" not in seg.text and ")" not in seg.text
+        for seg in parse_leiden(text).segments
+    )
+
+
 def resolve_direction(request: RenderRequest, info, preset) -> str:
     if request.direction:
         if request.direction not in DIRECTIONS:
@@ -229,7 +239,9 @@ def _prepare_text_with_provenance(
     protect = info.id in {"greek", "latin"} and (
         request.scriptio_continua or (info.id == "greek" and is_greek_uncial_period(effective_period))
     )
-    raw_leiden_on = request.leiden or _looks_like_leiden(raw_text) or (protect and "\u0323" in raw_text)
+    raw_leiden_on = request.leiden or _looks_like_leiden(raw_text) or (
+        protect and ("\u0323" in raw_text or _has_leiden_abbreviation(raw_text))
+    )
     if protect and raw_leiden_on:
         original = parse_leiden(raw_text)
         edition = display_edition(
