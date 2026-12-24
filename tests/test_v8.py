@@ -82,13 +82,29 @@ def test_sinaiticus_greek_uncial_glyphs_and_calligraphic_contrast():
     top_band = w_arr[rows[0] : rows[0] + max(4, (rows[-1] - rows[0]) // 5), (cols[0] + cols[-1]) // 2]
     assert int(top_band.sum()) == 0, "Uncial Omega should be open at the top center like ω"
 
-    # Full pipeline render for greek-uncial uses Sinaiticus renderer cleanly.
+    # Full pipeline render for greek-uncial uses the manuscript-inspired renderer.
     res = render_still(RenderRequest(script="greek", preset="greek-uncial", width=480, height=240, seed=7))
     assert res.period == "uncial-4c"
     assert res.mask.max() > 0.75
     g = raster_greek_uncial("ΕΝΑΡΧΗΗΝΟΛΟΓΟϹ\nΩΕϹ", 420, 220, seed=3)
     assert g.mask.shape == (220, 420)
     assert g.mask.max() > 0.75
+
+
+def test_greek_uncial_preset_labels_reference_and_unchanged_excerpt():
+    preset = get_preset("greek-uncial")
+    assert "Sinaiticus-inspired" in preset.title and "excerpt" in preset.title
+    assert "first two clauses of John 1:1" in preset.source
+    assert "Add MS 43725, f.247r" in preset.source
+    assert "does not attest" in preset.source
+    assert "not a diplomatic transcription or verified facsimile" in preset.notes
+    assert "modern two-line layout" in preset.notes
+    assert "not independently verified" in preset.notes
+    # Metadata-only correction: retain the existing text, line breaks and rendering choices.
+    assert preset.text == "Ἐν ἀρχῇ ἦν ὁ λόγος\nκαὶ ὁ λόγος ἦν πρὸς τὸν θεόν"
+    assert (preset.period, preset.direction, preset.technique, preset.surface) == (
+        "uncial-4c", "ltr", "ink", "parchment",
+    )
 
 
 def test_war_scroll_uses_genuine_1qm_col1_opening():
