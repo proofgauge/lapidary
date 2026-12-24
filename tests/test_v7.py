@@ -18,8 +18,8 @@ from lapidary.orthography import (
 from lapidary.pipeline import RenderRequest, render_still
 
 
-def test_version_is_070():
-    assert __version__ == "0.7.0"
+def test_version_is_at_least_070():
+    assert tuple(int(p) for p in __version__.split(".")) >= (0, 7, 0)
 
 
 def test_hebrew_supersampling_is_at_least_3x_and_smooth():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 HEBREW_CANTILLATION = range(0x0591, 0x05B0)
@@ -47,19 +48,24 @@ def strip_syriac_points(text: str) -> str:
     return "".join(ch for ch in text if ord(ch) not in SYRIAC_POINTS)
 
 
+def _apply_final_forms_word(word: str) -> str:
+    chars = list(word)
+    letter_indexes = [i for i, ch in enumerate(chars) if ch in HEBREW_LETTERS]
+    for idx in letter_indexes[:-1]:
+        chars[idx] = FINALS_TO_MEDIAL.get(chars[idx], chars[idx])
+    if letter_indexes:
+        last = letter_indexes[-1]
+        chars[last] = MEDIAL_TO_FINAL.get(chars[last], chars[last])
+    return "".join(chars)
+
+
 def apply_final_forms(text: str) -> str:
-    """Apply Hebrew final forms to the last letter of each word, leaving points in place."""
-    words = []
-    for word in text.split(" "):
-        chars = list(word)
-        letter_indexes = [i for i, ch in enumerate(chars) if ch in HEBREW_LETTERS]
-        for idx in letter_indexes[:-1]:
-            chars[idx] = FINALS_TO_MEDIAL.get(chars[idx], chars[idx])
-        if letter_indexes:
-            last = letter_indexes[-1]
-            chars[last] = MEDIAL_TO_FINAL.get(chars[last], chars[last])
-        words.append("".join(chars))
-    return " ".join(words)
+    """Apply Hebrew final forms to the last letter of each word, respecting line breaks."""
+    out_lines: list[str] = []
+    for line in text.split("\n"):
+        parts = re.split(r"([ \t]+)", line)
+        out_lines.append("".join(p if p.isspace() else _apply_final_forms_word(p) for p in parts))
+    return "\n".join(out_lines)
 
 
 def strip_final_forms(text: str) -> str:

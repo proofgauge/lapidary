@@ -18,6 +18,7 @@ from lapidary.glyphs import (
     raster_svg_sequence,
     raster_vertical,
 )
+from lapidary.greek_uncial import raster_greek_uncial
 from lapidary.hebrew_hand import raster_qumran_hebrew
 from lapidary.inscribe import render_inscribed
 from lapidary.leiden import apply_lacunae, parse_leiden, raster_leiden
@@ -238,6 +239,8 @@ def build_layout(request: RenderRequest, text: str, info, preset, direction: str
             seed=request.seed,
             period=effective_period,
         )
+    elif info.id == "greek" and is_greek_uncial_period(_resolve_period(request, info, preset)):
+        glyph = raster_greek_uncial(text, request.width, request.height, seed=request.seed)
     elif info.id == "paleo-hebrew":
         glyph = raster_paleo_hebrew(text, request.width, request.height)
     elif info.id == "oracle-bone":

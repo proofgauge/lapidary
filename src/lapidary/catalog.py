@@ -1445,16 +1445,25 @@ PRESETS: dict[str, Preset] = {
     "war-scroll": Preset(
         id="war-scroll",
         script="qumran-hebrew",
-        title="War Scroll opening (Herodian)",
-        text="מלחמת בני אור\nבבני חושך",
-        transliteration="milḥemet benei or / bi-vnei ḥoshekh",
-        gloss_en="The War of the Sons of Light against the Sons of Darkness.",
-        gloss_ja="光の子らと闇の子らの戦い。",
-        source="1QM, War Scroll, Qumran, late 1st century BCE to 1st century CE. Formal Herodian book-hand.",
+        title="War Scroll opening, 1QM Col. I (Herodian)",
+        text="למשכיל סרך המלחמה ראשית משלוח\nיד בני אור להחל בגורל בני חושך",
+        transliteration="la-maskil serekh ha-milḥamah reshit mishloaḥ / yad benei or le-haḥel be-goral benei ḥoshekh",
+        gloss_en=(
+            "For the Instructor, the Rule of the War: the first attack of the Sons of Light "
+            "shall be undertaken against the lot of the Sons of Darkness."
+        ),
+        gloss_ja="導師のために、戦いの規律。光の子らの最初の攻撃を闇の子らの運命に対して開始する。",
+        source=(
+            "1QM Col. I, line 1, War Scroll, Qumran, late 1st century BCE to 1st century CE. "
+            "Formal Herodian book-hand."
+        ),
         direction="rtl",
         technique="ink",
         surface="qumran-scroll",
-        notes="Formal Herodian hand (c. 30 BCE-70 CE), distinct from the earlier Hasmonean hand of 1QIsa^a.",
+        notes=(
+            "Actual opening of 1QM Column I (with standard restoration of the opening words) "
+            "in formal Herodian book-hand (c. 30 BCE-70 CE)."
+        ),
         period="herodian",
     ),
     "greek-uncial": Preset(

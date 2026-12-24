@@ -624,7 +624,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
     draw = ImageDraw.Draw(sheet)
     draw.text(
         (pad, 16),
-        "Lapidary v0.7 — Hasmonean/Herodian DSS, blind-ruled skins, and 4th-c. Greek Uncial",
+        "Lapidary v0.8 — Hasmonean/Herodian skeletons, Sinaiticus Greek Uncial, 1QM Col. I",
         font=pil_font("serif", 26),
         fill=(28, 24, 20),
     )
