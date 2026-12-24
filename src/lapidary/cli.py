@@ -274,9 +274,16 @@ def build_parser() -> argparse.ArgumentParser:
     reader.add_argument("--tts-voice")
     reader.add_argument("--tts-model")
     reader.add_argument("--tts-base-url")
-    reader.add_argument("--vision-provider", choices=["openai", "anthropic", "gemini", "openai-compatible"])
+    reader.add_argument(
+        "--vision-provider",
+        choices=["openai", "anthropic", "gemini", "openai-compatible"],
+        help="Send the enhanced image to the selected vision endpoint",
+    )
     reader.add_argument("--vision-model")
-    reader.add_argument("--vision-base-url")
+    reader.add_argument(
+        "--vision-base-url",
+        help="Custom endpoint (HTTPS or loopback HTTP); needs LAPIDARY_VISION_API_KEY",
+    )
     reader.add_argument("--target-lang", default="en", help="Modern translation language for the vision backend")
     reader.add_argument("--json", action="store_true", help="Print the reading as JSON")
 
