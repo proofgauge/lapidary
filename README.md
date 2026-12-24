@@ -133,7 +133,7 @@ lapidary render --script phoenician --preset ahiram --direction rtl --out ahiram
 lapidary render --script qumran-hebrew --preset isaiah-scroll --out isaiah.png
 lapidary render --script hebrew --text "חֲזוֹן ישעיהו" --period hasmonean --out hasmonean.png
 lapidary render --script qumran-hebrew --preset war-scroll --period herodian --out herodian.png
-lapidary render --script greek --preset greek-uncial --period uncial-4c --out sinaiticus.png
+lapidary render --script greek --preset greek-uncial --period uncial-4c --out uncial-study.png
 lapidary render --script qumran-hebrew --text "חֲזוֹן" --period masoretic --vocalization pointed --out pointed.png
 lapidary render --script paleo-hebrew --preset paleo-yhwh --surface dead-sea-parchment --out yhwh.png
 lapidary render --script latin --text "SENATVS (POPVLVS) Ạ [---]" --leiden --scale-bar-mm 120 --out plate.png
@@ -194,6 +194,24 @@ lapidary export-3d --script egyptian --preset ankh-wedja-seneb --shape obelisk -
 `--mode raised` lifts the signs instead of cutting them in. `--bevel-mm` chamfers a plaque rim. `--hanging-hole` opens a through-hole near the top of a plaque. Meshes are closed solids intended for Bambu Studio, PrusaSlicer, or Cura.
 
 Animate and video FPS choices: 4, 8, 12, 24, 30, 60. `--mode` for `animate` is `torch`, `reveal`, or `both`.
+
+### Greek majuscule reference (illustrative study)
+
+The `greek-uncial` preset contains a normalized excerpt of the first two clauses of
+John 1:1, not the complete verse. The two-line composition and the procedural
+letterforms are manuscript-inspired; this is not a diplomatic transcription or a
+verified facsimile, and the original abbreviations and correction layers are not
+reconstructed. The comparison target is British Library, Add MS 43725, f.247r;
+see the [Codex Sinaiticus Project manuscript reader](https://www.codexsinaiticus.org/en/manuscript.aspx?book=36)
+and [British Library catalogue](https://searcharchives.bl.uk/catalog/041-002481772).
+The reference identifies the manuscript, not a verification of this excerpt's exact
+wording, line divisions, measured glyph shapes or colours. The project explains
+its [transcription conventions](https://codexsinaiticus.org/en/project/transcription_detailed.aspx)
+and [photography and lighting](https://www.codexsinaiticus.org/en/project/digitisation.aspx);
+these provide comparison criteria for future validation. The period aliases
+`sinaiticus` and `vaticanus` select the same procedural style, not distinct verified
+scribal hands. Previously generated proof images keep their older captions; this
+metadata correction does not regenerate or validate those images.
 
 ## Library
 
