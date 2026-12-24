@@ -70,14 +70,22 @@ def drawing_svg(
     edition: LeidenEdition | None = None,
     gaps: list[tuple[int, int, int, int]] | None = None,
     width_mm: float = 120.0,
+    title: str | None = None,
+    description: str | None = None,
 ) -> str:
     h, w = mask.shape
     # Sample mask edges as short horizontal runs for a compact vector drawing.
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
+    ]
+    if title:
+        parts.append(f"<title>{escape(title)}</title>")
+    if description:
+        parts.append(f"<desc>{escape(description)}</desc>")
+    parts.extend([
         '<rect width="100%" height="100%" fill="#ffffff"/>',
         '<g stroke="#111111" stroke-width="0.8" fill="none">',
-    ]
+    ])
     solid = mask > 0.4
     for y in range(0, h, 2):
         x = 0
