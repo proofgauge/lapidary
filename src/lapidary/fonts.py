@@ -54,6 +54,9 @@ FONT_FILES = {
     "old_permic": "NotoSansOldPermic-Regular.ttf",
     "tifinagh": "NotoSansTifinagh-Regular.ttf",
     "psalter_pahlavi": "NotoSansPsalterPahlavi-Regular.ttf",
+    "hebrew": "NotoSansHebrew-Regular.ttf",
+    "syriac": "NotoSansSyriac-Regular.ttf",
+    "geez": "NotoSerifEthiopic-Regular.ttf",
     "serif": "NotoSerif-Regular.ttf",
     "sans": "NotoSans-Regular.ttf",
 }
@@ -106,6 +109,9 @@ FALLBACK_ORDER = (
     "old_permic",
     "tifinagh",
     "psalter_pahlavi",
+    "hebrew",
+    "syriac",
+    "geez",
     "serif",
     "sans",
 )

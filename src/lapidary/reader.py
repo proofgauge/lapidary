@@ -43,6 +43,12 @@ AUTO_SCRIPTS = (
     "linear_b",
     "aramaic",
     "avestan",
+    "qumran-hebrew",
+    "paleo-hebrew",
+    "syriac",
+    "geez",
+    "samaritan",
+    "phoenician",
 )
 
 
@@ -697,8 +703,17 @@ def _parse_ranges(block: str) -> list[tuple[int, int]]:
 
 def script_charset(script_id: str) -> list[str]:
     info = get_script(script_id)
+    script_id = info.id
     if info.font_key == "svg":
         return []
+    if info.id == "paleo-hebrew":
+        from lapidary.vector_scripts import paleo_charset
+
+        return paleo_charset()
+    if info.id == "oracle-bone":
+        from lapidary.vector_scripts import oracle_charset
+
+        return oracle_charset()
     cmap = cmap_for(info.font_key)
     chars: list[str] = []
     if script_id == "latin":
@@ -731,7 +746,25 @@ def script_charset(script_id: str) -> list[str]:
 @lru_cache(maxsize=64)
 def script_templates(script_id: str) -> tuple[tuple[str, np.ndarray, float], ...]:
     info = get_script(script_id)
+    script_id = info.id
     templates: list[tuple[str, np.ndarray, float]] = []
+    if info.id in {"paleo-hebrew", "oracle-bone"}:
+        from lapidary.vector_scripts import raster_oracle_bone, raster_paleo_hebrew
+
+        for ch in script_charset(script_id):
+            if info.id == "paleo-hebrew":
+                glyph = raster_paleo_hebrew(ch, 96, 96, margin=0.08)
+            else:
+                glyph = raster_oracle_bone(ch, 72, 72, margin=0.08)
+            ink = glyph.mask > 0.18
+            if not ink.any():
+                continue
+            ys, xs = np.where(ink)
+            patch = glyph.mask[int(ys.min()) : int(ys.max()) + 1, int(xs.min()) : int(xs.max()) + 1]
+            vector, aspect = normalize_patch(patch)
+            templates.append((ch, vector, aspect))
+            templates.append((ch, vector, aspect))
+        return tuple(templates)
     for ch in script_charset(script_id):
         key = font_key_for_char(ch, info.font_key) or info.font_key
         for outline in (False, True):
@@ -1126,8 +1159,7 @@ def read_image(
     if script == "auto":
         script_id, script_confidence = choose_script(mask, enhanced, groups, stroke, reference)
     else:
-        get_script(script)
-        script_id = script
+        script_id = get_script(script).id
         script_confidence = 1.0
     resolved_direction = detect_direction(mask, direction, script_id)
     if resolved_direction == "vertical" and direction != "vertical":

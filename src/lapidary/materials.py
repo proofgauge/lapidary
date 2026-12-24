@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 from lapidary.noise import cracks, fbm, normalize
 
@@ -17,6 +17,27 @@ class Surface:
     height: np.ndarray
     roughness: np.ndarray
     kind: str
+
+
+def _warped_fbm(
+    h: int,
+    w: int,
+    seed: int,
+    octaves: int = 5,
+    scale: float = 32.0,
+    warp: float = 12.0,
+) -> np.ndarray:
+    """fBm with domain warp so cubic zoom does not leave a clover lattice."""
+    field = fbm(h, w, seed, octaves=octaves, scale=scale)
+    dx = (fbm(h, w, seed + 17, octaves=3, scale=scale * 1.3) - 0.5) * warp
+    dy = (fbm(h, w, seed + 29, octaves=3, scale=scale * 1.3) - 0.5) * warp
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    sampled = map_coordinates(field, [yy + dy, xx + dx], order=1, mode="reflect")
+    sampled -= sampled.min()
+    peak = float(sampled.max())
+    if peak > 0:
+        sampled /= peak
+    return sampled.astype(np.float32)
 
 
 def _rgb(h: int, w: int, color: tuple[float, float, float]) -> np.ndarray:
@@ -40,9 +61,14 @@ def make_surface(name: str, width: int, height: int, seed: int = 7) -> Surface:
         "parchment": _parchment,
         "notebook": _notebook,
         "wood": _wood,
+        "bone": _bone,
         "steatite": _steatite,
         "granodiorite": _granodiorite,
         "basalt": _basalt,
+        "qumran-scroll": _qumran_scroll,
+        "qumran_scroll": _qumran_scroll,
+        "dead-sea-parchment": _qumran_scroll,
+        "bronze": _bronze,
     }
     if name not in makers:
         known = ", ".join(makers)
@@ -140,27 +166,138 @@ def _terracotta(w: int, h: int, seed: int) -> Surface:
 
 
 def _papyrus(w: int, h: int, seed: int) -> Surface:
-    fiber = fbm(h, w, seed, octaves=4, scale=18)
-    strips = 0.5 + 0.5 * np.sin(np.linspace(0, h / 7.5, h, dtype=np.float32))[:, None]
-    stain = fbm(h, w, seed + 3, octaves=3, scale=90)
-    height = 0.25 * fiber + 0.15 * strips
-    albedo = _rgb(h, w, (0.78, 0.68, 0.42))
-    albedo[..., 0] *= 0.9 + 0.12 * strips
-    albedo[..., 1] *= 0.88 + 0.1 * fiber
-    albedo *= (0.92 + 0.1 * stain)[..., None]
-    # Horizontal reed joins.
-    albedo *= (0.94 + 0.06 * strips)[..., None]
-    return Surface("papyrus", np.clip(albedo, 0, 1), height.astype(np.float32), 0.7 + 0.2 * fiber, "paper")
+    """Organic Cyperus papyrus: overlapping recto strips and faint verso fibres."""
+    rng = np.random.default_rng(seed)
+    pith = _warped_fbm(h, w, seed, octaves=5, scale=14, warp=6)
+    fibre = _warped_fbm(h, w, seed + 2, octaves=4, scale=5, warp=3)
+    stain = _warped_fbm(h, w, seed + 3, octaves=4, scale=80, warp=10)
+    moisture = _warped_fbm(h, w, seed + 8, octaves=3, scale=120, warp=12)
+    pitch = max(18.0, h / 8.0)
+    wander = (_warped_fbm(h, w, seed + 5, octaves=2, scale=56, warp=8) - 0.5) * (pitch * 0.18)
+    yy = np.arange(h, dtype=np.float32)[:, None]
+    coord = (yy + wander) / pitch
+    strip = np.floor(coord)
+    frac = coord - strip
+    tone = np.sin(strip * 12.9898 + seed * 0.17) * 43758.5453
+    tone = (tone - np.floor(tone)).astype(np.float32)
+    pith_band = (0.5 + 0.5 * np.cos(frac * 2.0 * np.pi)).astype(np.float32)
+    edge = np.minimum(frac, 1.0 - frac)
+    seam = np.clip(1.0 - edge / 0.10, 0, 1).astype(np.float32)
+    seam = gaussian_filter(seam, sigma=(1.2, 0.5))
+    # Verso fibres run vertically and show through the recto pith.
+    verso = gaussian_filter(_warped_fbm(h, w, seed + 11, octaves=4, scale=6, warp=3), sigma=(4.6, 0.4))
+    height = gaussian_filter(0.006 * pith + 0.004 * seam + 0.003 * verso, sigma=3.4)
+    albedo = _rgb(h, w, (0.80, 0.70, 0.46))
+    albedo *= (0.84 + 0.22 * tone)[..., None]
+    albedo *= (0.93 + 0.10 * pith_band)[..., None]
+    albedo[..., 0] *= 0.96 + 0.06 * pith
+    albedo *= (1.0 - 0.07 * seam)[..., None]
+    albedo *= (0.93 + 0.11 * verso)[..., None]
+    albedo *= (0.97 + 0.04 * fibre)[..., None]
+    albedo *= (0.95 + 0.07 * stain)[..., None]
+    albedo *= (0.97 + 0.04 * moisture)[..., None]
+    speck = rng.random((h, w)) > 0.9975
+    albedo[speck] *= 0.92
+    edge_x = np.clip(np.minimum(np.arange(w), w - 1 - np.arange(w)) / max(10, w // 24), 0, 1)
+    albedo *= (0.88 + 0.12 * edge_x)[None, :, None]
+    return Surface("papyrus", np.clip(albedo, 0, 1), height.astype(np.float32), 0.64 + 0.16 * pith, "paper")
+
+
+def _follicle_field(h: int, w: int, seed: int) -> np.ndarray:
+    """Soft clustered pore field. No hard black dots."""
+    pores = _warped_fbm(h, w, seed, octaves=4, scale=5.0, warp=3.0)
+    clusters = _warped_fbm(h, w, seed + 1, octaves=2, scale=22.0, warp=6.0)
+    field = np.clip((pores - 0.72) * 2.2, 0, 1) * np.clip((clusters - 0.55) * 1.6, 0, 1)
+    return gaussian_filter(field.astype(np.float32), sigma=0.9)
+
+
+def _soft_folds(h: int, w: int, seed: int) -> np.ndarray:
+    """Gentle organic fold shading, not straight scratch lines."""
+    horiz = _warped_fbm(h, w, seed, octaves=3, scale=max(22.0, h / 5.0), warp=8)
+    vert = _warped_fbm(h, w, seed + 3, octaves=3, scale=max(26.0, w / 4.0), warp=8)
+    folds = np.clip((horiz - 0.62) * 1.6, 0, 1) * 0.65 + np.clip((vert - 0.68) * 1.4, 0, 1) * 0.35
+    return gaussian_filter(folds.astype(np.float32), sigma=2.2)
+
+
+def _torn_edges(h: int, w: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w]
+    jag = _warped_fbm(h, w, seed, octaves=4, scale=22, warp=6)
+    margin = 0.045 + 0.04 * jag
+    dist = np.minimum.reduce(
+        [
+            yy / max(h - 1, 1),
+            1.0 - yy / max(h - 1, 1),
+            xx / max(w - 1, 1),
+            1.0 - xx / max(w - 1, 1),
+        ]
+    )
+    torn = np.clip((margin - dist) / 0.04, 0, 1)
+    # Occasional deeper bites.
+    bite = rng.random()
+    if bite > 0.2:
+        torn = np.maximum(torn, np.clip((0.08 - dist) * (jag > 0.72), 0, 1))
+    return torn.astype(np.float32)
+
+
+def _parchment_body(w: int, h: int, seed: int, name: str, aged: bool) -> Surface:
+    leather = _warped_fbm(h, w, seed, octaves=6, scale=28, warp=10)
+    fine = _warped_fbm(h, w, seed + 1, octaves=4, scale=7, warp=3)
+    mottling = _warped_fbm(h, w, seed + 4, octaves=3, scale=72, warp=14)
+    follicles = _follicle_field(h, w, seed + 2)
+    folds = _soft_folds(h, w, seed + 9)
+    torn = _torn_edges(h, w, seed + 18) if aged else np.zeros((h, w), dtype=np.float32)
+    yy = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    xx = np.linspace(0, 1, w, dtype=np.float32)[None, :]
+    edge = np.clip(np.minimum(np.minimum(yy, 1 - yy), np.minimum(xx, 1 - xx)) / 0.11, 0, 1)
+    # Keep the heightfield smooth so raking light shows leather, not speckles.
+    height = gaussian_filter(0.018 * leather - 0.022 * folds - 0.020 * torn, sigma=4.6)
+    base = (0.74, 0.61, 0.40) if aged else (0.82, 0.74, 0.58)
+    albedo = _rgb(h, w, base)
+    albedo *= (0.89 + 0.14 * leather)[..., None]
+    albedo *= (0.95 + 0.07 * fine)[..., None]
+    albedo[..., 0] *= 0.95 + 0.07 * mottling
+    albedo[..., 1] *= 0.94 + 0.06 * mottling
+    # Warm amber / ochre / dark-brown edge darkening.
+    albedo[..., 0] *= 0.84 + 0.16 * edge
+    albedo[..., 1] *= 0.76 + 0.24 * edge
+    albedo[..., 2] *= 0.62 + 0.38 * edge
+    albedo *= (1.0 - 0.018 * follicles)[..., None]
+    albedo *= (1.0 - 0.09 * folds)[..., None]
+    albedo *= (1.0 - 0.30 * torn)[..., None]
+    return Surface(name, np.clip(albedo, 0, 1), height.astype(np.float32), 0.56 + 0.18 * leather, "paper")
 
 
 def _parchment(w: int, h: int, seed: int) -> Surface:
-    mottling = fbm(h, w, seed, octaves=5, scale=50)
-    follicles = fbm(h, w, seed + 2, octaves=3, scale=10)
-    height = 0.2 * mottling + 0.08 * follicles
-    albedo = _rgb(h, w, (0.80, 0.72, 0.55))
-    albedo *= (0.88 + 0.16 * mottling)[..., None]
-    albedo[..., 2] *= 0.92 + 0.08 * follicles
-    return Surface("parchment", np.clip(albedo, 0, 1), height.astype(np.float32), 0.66 + 0.2 * mottling, "paper")
+    return _parchment_body(w, h, seed, "parchment", aged=True)
+
+
+def _qumran_scroll(w: int, h: int, seed: int) -> Surface:
+    surf = _parchment_body(w, h, seed, "qumran-scroll", aged=True)
+    # Very faint dry-point sirtut. No centre seam.
+    spacing = max(16, h // 14)
+    for y in range(spacing, h - 8, spacing):
+        surf.albedo[y : y + 1, :, :] *= 0.982
+        surf.height[y : y + 1, :] -= 0.002
+    # Warm ochre-tan cave staining.
+    surf.albedo[..., 0] = np.clip(surf.albedo[..., 0] * 1.04, 0, 1)
+    surf.albedo[..., 2] = np.clip(surf.albedo[..., 2] * 0.92, 0, 1)
+    return surf
+
+
+def _bronze(w: int, h: int, seed: int) -> Surface:
+    grain = fbm(h, w, seed, octaves=5, scale=28)
+    patina = fbm(h, w, seed + 3, octaves=4, scale=40)
+    height = 0.18 * grain + 0.06 * patina
+    albedo = _rgb(h, w, (0.42, 0.34, 0.18))
+    albedo[..., 0] *= 0.88 + 0.16 * grain
+    albedo[..., 1] *= 0.86 + 0.18 * patina
+    albedo[..., 2] *= 0.70 + 0.12 * grain
+    # Verdigris bloom.
+    bloom = np.clip((patina - 0.58) * 2.0, 0, 1)
+    albedo[..., 1] = np.clip(albedo[..., 1] + 0.18 * bloom, 0, 1)
+    albedo[..., 2] = np.clip(albedo[..., 2] + 0.08 * bloom, 0, 1)
+    return Surface("bronze", np.clip(albedo, 0, 1), height.astype(np.float32), 0.38 + 0.2 * grain, "metal")
 
 
 def _notebook(w: int, h: int, seed: int) -> Surface:
@@ -185,11 +322,24 @@ def _wood(w: int, h: int, seed: int) -> Surface:
     grain = fbm(h, w, seed, octaves=5, scale=20)
     rings = 0.5 + 0.5 * np.sin(np.linspace(0, 28, w, dtype=np.float32) + 3 * grain[0])
     rings = np.broadcast_to(rings, (h, w))
-    height = 0.3 * grain + 0.12 * rings
-    albedo = _rgb(h, w, (0.42, 0.28, 0.16))
-    albedo *= (0.8 + 0.28 * grain)[..., None]
-    albedo[..., 0] *= 0.9 + 0.15 * rings
+    height = 0.22 * grain + 0.08 * rings
+    albedo = _rgb(h, w, (0.58, 0.42, 0.26))
+    albedo *= (0.86 + 0.20 * grain)[..., None]
+    albedo[..., 0] *= 0.92 + 0.12 * rings
     return Surface("wood", np.clip(albedo, 0, 1), height.astype(np.float32), 0.5 + 0.2 * grain, "wood")
+
+
+def _bone(w: int, h: int, seed: int) -> Surface:
+    """Pale oracle-bone / scapula: ivory body, faint vascular grain, readable carving."""
+    grain = fbm(h, w, seed, octaves=6, scale=18)
+    vessels = gaussian_filter(fbm(h, w, seed + 4, octaves=3, scale=26), sigma=1.4)
+    pits = fbm(h, w, seed + 7, octaves=3, scale=9)
+    height = gaussian_filter(0.10 * grain + 0.04 * vessels, sigma=1.6)
+    albedo = _rgb(h, w, (0.86, 0.80, 0.66))
+    albedo *= (0.92 + 0.10 * grain)[..., None]
+    albedo *= (1.0 - 0.06 * vessels)[..., None]
+    albedo[..., 2] *= 0.96 + 0.04 * pits
+    return Surface("bone", np.clip(albedo, 0, 1), height.astype(np.float32), 0.48 + 0.16 * grain, "stone")
 
 
 def _steatite(w: int, h: int, seed: int) -> Surface:

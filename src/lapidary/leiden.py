@@ -34,7 +34,8 @@ _TOKEN = re.compile(
     r"|⟨(?P<supplied2>[^⟩]*)⟩"
     r"|<(?P<corr>[^>]*)>"
     r"|\{(?P<superfluous>[^}]*)\}"
-    r"|(?P<plain>[^\[\]⟨⟩<>{}]+)"
+    r"|\((?P<abbrev>[^)]*)\)"
+    r"|(?P<plain>[^\[\]⟨⟩<>{}()]+)"
 )
 
 
@@ -58,10 +59,42 @@ def parse_leiden(text: str) -> LeidenEdition:
             segments.append(LeidenSegment("corrected", match.group("corr")))
         elif match.group("superfluous") is not None:
             segments.append(LeidenSegment("superfluous", match.group("superfluous")))
+        elif match.group("abbrev") is not None:
+            segments.append(LeidenSegment("abbreviation", match.group("abbrev")))
         else:
-            segments.append(LeidenSegment("plain", match.group("plain") or ""))
-    plain = "".join(seg.text for seg in segments if seg.kind not in {"lost", "erased"})
+            plain_text = match.group("plain") or ""
+            segments.extend(_split_underdots(plain_text))
+    plain = "".join(
+        _strip_underdots(seg.text) for seg in segments if seg.kind not in {"lost", "erased"}
+    )
     return LeidenEdition(source=text, plain=plain, segments=segments, leiden=text)
+
+
+def _strip_underdots(text: str) -> str:
+    return text.replace("\u0323", "")
+
+
+def _split_underdots(text: str) -> list[LeidenSegment]:
+    """Split underdotted letters (a + combining dot below) into unclear segments."""
+    if "\u0323" not in text:
+        return [LeidenSegment("plain", text)] if text else []
+    segments: list[LeidenSegment] = []
+    buf: list[str] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if i + 1 < len(text) and text[i + 1] == "\u0323":
+            if buf:
+                segments.append(LeidenSegment("plain", "".join(buf)))
+                buf = []
+            segments.append(LeidenSegment("unclear", ch))
+            i += 2
+            continue
+        buf.append(ch)
+        i += 1
+    if buf:
+        segments.append(LeidenSegment("plain", "".join(buf)))
+    return segments
 
 
 def _edition_lines(edition: LeidenEdition) -> list[list[tuple[str, str]]]:
@@ -141,9 +174,13 @@ def raster_leiden(
             if kind in {"superfluous", "erased"} and boxes:
                 x0, y0, x1, y1 = boxes[-1]
                 draw.line((x0, (y0 + y1) // 2, x1, (y0 + y1) // 2), fill=220, width=max(2, size // 16))
-            if kind in {"restored", "supplied", "corrected"} and boxes:
+            if kind in {"restored", "supplied", "corrected", "abbreviation"} and boxes:
                 x0, _y0, x1, y1 = boxes[-1]
                 draw.line((x0, y1 + 2, x1, y1 + 2), fill=160, width=1)
+            if kind == "unclear" and boxes:
+                x0, _y0, x1, y1 = boxes[-1]
+                cx = (x0 + x1) // 2
+                draw.ellipse((cx - 1, y1 + 2, cx + 2, y1 + 5), fill=200)
         y += line_gap
     mask = np.asarray(image, dtype=np.float32) / 255.0
     mask = gaussian_filter(mask, sigma=0.4)

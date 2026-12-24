@@ -58,7 +58,15 @@ def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--leiden", action="store_true", help="Render Leiden lacunae as weathered chips")
     parser.add_argument("--direction", choices=["ltr", "rtl", "vertical", "boustrophedon"])
     parser.add_argument("--scale-bar", action="store_true", help="Draw a physical cm/mm scale bar")
+    parser.add_argument("--scale-bar-mm", type=float, help="Publication scale bar; value is the plate width in mm")
     parser.add_argument("--epidoc", help="Write an EpiDoc TEI XML file")
+    parser.add_argument("--period", help="Historical period, e.g. qumran, paleo, masoretic, estrangela")
+    parser.add_argument(
+        "--vocalization",
+        choices=["none", "pointed"],
+        help="none strips medieval points; pointed keeps them",
+    )
+    parser.add_argument("--scriptio-continua", action="store_true", help="Drop word spaces and modern punctuation")
     parser.add_argument(
         "--pigment",
         choices=["none", "cinnabar", "egyptian-blue", "gold-leaf", "ochre"],
@@ -102,6 +110,10 @@ def _request_from_args(args: argparse.Namespace) -> RenderRequest:
         chips=getattr(args, "chips", 0.0),
         lichen=getattr(args, "lichen", 0.0),
         water_streaks=getattr(args, "water_streaks", 0.0),
+        period=getattr(args, "period", None),
+        vocalization=None if getattr(args, "vocalization", None) in {None, "none"} else args.vocalization,
+        scriptio_continua=getattr(args, "scriptio_continua", False),
+        scale_bar_mm=getattr(args, "scale_bar_mm", None),
     )
 
 
@@ -179,6 +191,23 @@ def build_parser() -> argparse.ArgumentParser:
     proof.add_argument("--v2", action="store_true", help="Write the v2 pinnacle proof sheets")
     proof.add_argument("--v3", action="store_true", help="Write the v3 archaeology proof sheet")
     proof.add_argument("--v4", action="store_true", help="Write the v4 museum and academic proof sheet")
+    proof.add_argument("--v6", action="store_true", help="Write the v6 Dead Sea Scrolls and ancient-script sheet")
+
+    epidoc = sub.add_parser("epidoc", help="Export an EpiDoc TEI XML edition")
+    _add_render_flags(epidoc)
+    epidoc.add_argument("--out", required=True)
+    epidoc.add_argument("--width-mm", type=float, default=120.0)
+
+    sign = sub.add_parser("sign-table", help="Write a paleographic sign table")
+    sign.add_argument("script")
+    sign.add_argument("--png")
+    sign.add_argument("--svg")
+    sign.add_argument("--json", dest="json_path")
+
+    studio = sub.add_parser("studio", help="Open the local dark-mode studio")
+    studio.add_argument("--host", default="127.0.0.1")
+    studio.add_argument("--port", type=int, default=8775)
+    studio.add_argument("--no-open", action="store_true")
 
     translit = sub.add_parser("transliterate", help="Transliterate English, Romaji, or kana into a script")
     translit.add_argument("--script", required=True)
@@ -289,7 +318,7 @@ def cmd_fonts_check(script: str | None) -> int:
         print(f"font {key}: {path.name}")
     failures = 0
     for preset in list_presets(script):
-        if preset.script in {"rongorongo", "indus"}:
+        if preset.script in {"rongorongo", "indus", "paleo-hebrew", "oracle-bone"}:
             print(f"ok  {preset.id} (vector signs)")
             continue
         missing = missing_glyphs(preset.text)
@@ -339,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "fonts-check":
             return cmd_fonts_check(args.script)
         if args.command == "proof":
-            paths = write_proofs(args.out_dir, v2=args.v2, v3=args.v3, v4=args.v4)
+            paths = write_proofs(args.out_dir, v2=args.v2, v3=args.v3, v4=args.v4, v6=args.v6)
             for path in paths:
                 print(path)
             return 0
@@ -555,6 +584,31 @@ def main(argv: list[str] | None = None) -> int:
                     gloss=result.gloss_en,
                 )
                 print(args.svg)
+            return 0
+        if args.command == "epidoc":
+            req = _request_from_args(args)
+            result = render_still(req)
+            write_epidoc(args.out, result, req, width_mm=args.width_mm)
+            print(args.out)
+            return 0
+        if args.command == "sign-table":
+            from lapidary.sign_table import write_sign_table
+
+            if not args.png and not args.svg and not args.json_path:
+                import json as json_lib
+
+                from lapidary.sign_table import sign_rows
+
+                print(json_lib.dumps(sign_rows(args.script), ensure_ascii=False, indent=2))
+                return 0
+            written = write_sign_table(args.script, png=args.png, svg=args.svg, json_path=args.json_path)
+            for path in written.values():
+                print(path)
+            return 0
+        if args.command == "studio":
+            from lapidary.studio import run_studio
+
+            run_studio(host=args.host, port=args.port, open_browser=not args.no_open)
             return 0
         if args.command == "export-stl":
             if not args.stl_path and not args.obj:

@@ -17,7 +17,7 @@ def test_presets_have_glosses():
 
 def test_unicode_presets_have_no_missing_or_tofu_glyphs():
     for preset in list_presets():
-        if preset.script in {"rongorongo", "indus"}:
+        if preset.script in {"rongorongo", "indus", "paleo-hebrew", "oracle-bone"}:
             continue
         missing = missing_glyphs(preset.text)
         assert missing == [], f"{preset.id} missing {missing}"

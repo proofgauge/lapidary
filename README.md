@@ -61,6 +61,11 @@ Bundled fonts are Noto faces under the SIL Open Font License 1.1. See `src/lapid
 | `old_permic` | Old Permic | parchment |
 | `tifinagh` | Tifinagh | sandstone |
 | `psalter_pahlavi` | Psalter Pahlavi | parchment |
+| `qumran-hebrew` | Qumran Herodian Square Hebrew (`hebrew`, `dss`) | Qumran scroll parchment |
+| `paleo-hebrew` | Paleo-Hebrew vector letters (`old-hebrew`) | Qumran scroll parchment |
+| `syriac` | Syriac Estrangela | parchment |
+| `geez` | Ge'ez / Classical Ethiopic | parchment |
+| `oracle-bone` | Shang oracle-bone vector graphs | wood, vertical columns from the right |
 | `rongorongo` | Rongorongo vector signs (undeciphered) | wood |
 | `indus` | Indus-style vector signs (undeciphered) | steatite |
 
@@ -125,6 +130,14 @@ lapidary render --script latin --preset spqr --surface drawing --out drawing.png
 lapidary render --script latin --preset spqr --surface rubbing --out rubbing.png
 lapidary render --script latin --preset spqr --surface squeeze --out squeeze.png
 lapidary render --script phoenician --preset ahiram --direction rtl --out ahiram.png
+lapidary render --script qumran-hebrew --preset isaiah-scroll --out isaiah.png
+lapidary render --script hebrew --text "חֲזוֹן ישעיהו" --period qumran --out unpointed.png
+lapidary render --script qumran-hebrew --text "חֲזוֹן" --period masoretic --vocalization pointed --out pointed.png
+lapidary render --script paleo-hebrew --preset paleo-yhwh --surface dead-sea-parchment --out yhwh.png
+lapidary render --script latin --text "SENATVS (POPVLVS) Ạ [---]" --leiden --scale-bar-mm 120 --out plate.png
+lapidary epidoc --script latin --text "SENATVS [POPVLVS] [---]" --leiden --out edition.xml
+lapidary sign-table qumran-hebrew --png signs.png --svg signs.svg --json signs.json
+lapidary studio --host 127.0.0.1 --port 8775 --no-open
 lapidary render --script egyptian --preset ankh-wedja-seneb --direction vertical --out columns.png
 lapidary render --script greek --preset bous-greek --direction boustrophedon --out bous.png
 
@@ -195,6 +208,7 @@ print(result.transliteration, result.gloss_en, result.gloss_ja)
 lapidary proof --out-dir proofs --v2
 lapidary proof --out-dir proofs --v3
 lapidary proof --out-dir proofs --v4
+lapidary proof --out-dir proofs --v6
 lapidary read --in proofs/spqr.png --script latin --out-overlay proofs/spqr-read.png
 lapidary speak --script egyptian --text "ankh wedja seneb" --reverb temple --out proofs/ankh.wav
 
