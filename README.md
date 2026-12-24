@@ -224,7 +224,12 @@ This does not authenticate real-source readings or validate restoration claims.
 
 For Greek uncial and Greek/Latin scriptio continua, Leiden markup is parsed before
 display normalization so supplied, erased, corrected, abbreviation, lost and unclear
-segments survive. The original input is kept in `RenderResult.leiden`; the typed
+segments survive. In these protected paths, a simple nonempty parenthesized group
+is also detected automatically as a Leiden abbreviation (use `--leiden` to request
+Leiden explicitly). This syntax is ambiguous with literal parentheses: it is
+interpreted editorially in these paths, not as literal punctuation. An underdot is
+recognized on a base letter even when other combining accents intervene; this is
+not general grapheme segmentation. The original input is kept in `RenderResult.leiden`; the typed
 `leiden_edition` contains the original input, the normalized/converted rendering
 segments and a human-readable display label. EpiDoc exports those segment contents
 and retains the original input in a separate editorial note. Drawing SVG uses the
