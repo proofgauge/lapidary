@@ -66,6 +66,7 @@ def make_surface(name: str, width: int, height: int, seed: int = 7) -> Surface:
         "granodiorite": _granodiorite,
         "basalt": _basalt,
         "qumran-scroll": _qumran_scroll,
+        "qumran-scroll-crop": _qumran_scroll_crop,
         "qumran_scroll": _qumran_scroll,
         "dead-sea-parchment": _qumran_scroll,
         "bronze": _bronze,
@@ -240,16 +241,23 @@ def _torn_edges(h: int, w: int, seed: int) -> np.ndarray:
     return torn.astype(np.float32)
 
 
-def _parchment_body(w: int, h: int, seed: int, name: str, aged: bool) -> Surface:
+def _parchment_body(
+    w: int, h: int, seed: int, name: str, aged: bool, *, physical_edges: bool = True
+) -> Surface:
+    """Generate leather; only a view of physical edges receives edge aging."""
     leather = _warped_fbm(h, w, seed, octaves=6, scale=28, warp=10)
     fine = _warped_fbm(h, w, seed + 1, octaves=4, scale=7, warp=3)
     mottling = _warped_fbm(h, w, seed + 4, octaves=3, scale=72, warp=14)
     follicles = _follicle_field(h, w, seed + 2)
     folds = _soft_folds(h, w, seed + 9)
-    torn = _torn_edges(h, w, seed + 18) if aged else np.zeros((h, w), dtype=np.float32)
+    torn = _torn_edges(h, w, seed + 18) if aged and physical_edges else np.zeros((h, w), dtype=np.float32)
     yy = np.linspace(0, 1, h, dtype=np.float32)[:, None]
     xx = np.linspace(0, 1, w, dtype=np.float32)[None, :]
-    edge = np.clip(np.minimum(np.minimum(yy, 1 - yy), np.minimum(xx, 1 - xx)) / 0.11, 0, 1)
+    edge = (
+        np.clip(np.minimum(np.minimum(yy, 1 - yy), np.minimum(xx, 1 - xx)) / 0.11, 0, 1)
+        if physical_edges
+        else np.ones((h, w), dtype=np.float32)
+    )
     # Keep the heightfield smooth so raking light shows leather, not speckles.
     height = gaussian_filter(0.018 * leather - 0.022 * folds - 0.020 * torn, sigma=4.6)
     base = (0.74, 0.61, 0.40) if aged else (0.82, 0.74, 0.58)
@@ -301,13 +309,19 @@ def _apply_blind_ruling(surf: Surface, seed: int) -> None:
         surf.height[y + 1, :] += 0.0005 * profile
 
 
-def _qumran_scroll(w: int, h: int, seed: int) -> Surface:
-    surf = _parchment_body(w, h, seed, "qumran-scroll", aged=True)
+def _qumran_scroll(w: int, h: int, seed: int, *, crop: bool = False) -> Surface:
+    name = "qumran-scroll-crop" if crop else "qumran-scroll"
+    surf = _parchment_body(w, h, seed, name, aged=True, physical_edges=not crop)
     _apply_blind_ruling(surf, seed)
     # Warm ochre-tan cave staining.
     surf.albedo[..., 0] = np.clip(surf.albedo[..., 0] * 1.04, 0, 1)
     surf.albedo[..., 2] = np.clip(surf.albedo[..., 2] * 0.92, 0, 1)
     return surf
+
+
+def _qumran_scroll_crop(w: int, h: int, seed: int) -> Surface:
+    """An interior view, where the image boundary is not a physical scroll edge."""
+    return _qumran_scroll(w, h, seed, crop=True)
 
 
 def _bronze(w: int, h: int, seed: int) -> Surface:
