@@ -40,7 +40,8 @@ _TOKEN = re.compile(
 )
 
 
-def parse_leiden(text: str) -> LeidenEdition:
+def parse_leiden(text: str, *, canonical_underdots: bool = False) -> LeidenEdition:
+    """Parse Leiden markings; opt in to precomposed underdots for editorial input."""
     segments: list[LeidenSegment] = []
     for match in _TOKEN.finditer(text):
         raw = match.group(0)
@@ -64,7 +65,7 @@ def parse_leiden(text: str) -> LeidenEdition:
             segments.append(LeidenSegment("abbreviation", match.group("abbrev")))
         else:
             plain_text = match.group("plain") or ""
-            segments.extend(_split_underdots(plain_text))
+            segments.extend(_split_underdots(plain_text, canonical_underdots=canonical_underdots))
     return LeidenEdition(source=text, plain=_plain_from_segments(segments), segments=segments, leiden=text)
 
 
@@ -121,18 +122,22 @@ def _combining_runs(text: str) -> list[str]:
     return runs
 
 
-def _split_underdots(text: str) -> list[LeidenSegment]:
+def _split_underdots(text: str, *, canonical_underdots: bool = False) -> list[LeidenSegment]:
     """Recognize dot-below on a base letter even when other accents intervene."""
-    if "\u0323" not in text:
+    if not canonical_underdots and "\u0323" not in text:
         return [LeidenSegment("plain", text)] if text else []
     segments: list[LeidenSegment] = []
     buf: list[str] = []
     for run in _combining_runs(text):
-        if "\u0323" in run[1:] and not unicodedata.category(run[0]).startswith("M"):
+        # Complete precomposed dot-below characters may be ordinary letters in
+        # phonetic transcription. Only callers with explicit editorial intent
+        # opt in to canonical equivalence. Non-unclear runs stay unmodified.
+        candidate = unicodedata.normalize("NFD", run) if canonical_underdots else run
+        if "\u0323" in candidate[1:] and not unicodedata.category(candidate[0]).startswith("M"):
             if buf:
                 segments.append(LeidenSegment("plain", "".join(buf)))
                 buf = []
-            segments.append(LeidenSegment("unclear", _strip_underdots(run)))
+            segments.append(LeidenSegment("unclear", _strip_underdots(candidate)))
             continue
         buf.append(run)
     if buf:
