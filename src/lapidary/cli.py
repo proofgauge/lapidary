@@ -480,7 +480,9 @@ def main(argv: list[str] | None = None) -> int:
             req.surface = "drawing"
             req.width_mm = args.width_mm
             result = render_still(req)
-            edition = parse_leiden(result.leiden) if result.leiden else None
+            edition = result.leiden_edition
+            if edition is None and result.leiden:
+                edition = parse_leiden(result.leiden)
             write_drawing_svg(
                 args.svg,
                 drawing_svg(
