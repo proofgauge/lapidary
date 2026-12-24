@@ -4,9 +4,11 @@ from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 import numpy as np
+import pytest
 
 from lapidary import cli, pipeline
 from lapidary.epidoc import epidoc_xml
+from lapidary.leiden import parse_leiden
 from lapidary.orthography import apply_orthography
 from lapidary.pipeline import RenderRequest, render_still
 
@@ -126,3 +128,47 @@ def test_transformed_segments_and_drawing_export_share_one_edition(monkeypatch, 
     svg = ET.parse(path).getroot()
     labels = [node.text for node in svg.findall(".//s:text", SVG)]
     assert edition.leiden in labels and raw not in labels
+
+
+@pytest.mark.parametrize(
+    ("script", "period", "continua", "raw", "display", "abbreviation"),
+    [
+        ("greek", "uncial-4c", False, "Α(Β)Γ", "ΑΒΓ", "Β"),
+        ("latin", "classical", True, "A(B)C", "ABC", "B"),
+    ],
+)
+def test_standalone_abbreviation_detected_in_protected_paths(
+    script, period, continua, raw, display, abbreviation,
+):
+    opts = dict(
+        script=script, period=period, scriptio_continua=continua,
+        text=raw, width=320, height=160, seed=7,
+    )
+    automatic = render_still(RenderRequest(**opts))
+    explicit = render_still(RenderRequest(leiden=True, **opts))
+    assert automatic.leiden_edition is not None
+    assert automatic.leiden_edition == explicit.leiden_edition
+    assert automatic.leiden == raw and automatic.text == display
+    assert [(seg.kind, seg.text) for seg in automatic.leiden_edition.segments if seg.kind != "plain"] == [
+        ("abbreviation", abbreviation),
+    ]
+    assert ET.fromstring(epidoc_xml(automatic, RenderRequest(**opts))).findtext(
+        ".//t:expan/t:ex", namespaces=TEI,
+    ) == abbreviation
+    np.testing.assert_array_equal(automatic.mask, explicit.mask)
+
+
+@pytest.mark.parametrize("raw", ["α\u0301\u0323", "α\u0323\u0301", "ά\u0323"])
+def test_unclear_letter_keeps_its_base_with_intervening_accents(raw):
+    parsed = parse_leiden(raw)
+    assert len(parsed.segments) == 1 and parsed.segments[0].kind == "unclear"
+    assert parsed.segments[0].text.startswith(("α", "ά"))
+    request = RenderRequest(script="greek", period="uncial-4c", text=raw, width=260, height=160)
+    result = render_still(request)
+    assert result.leiden == raw
+    assert result.leiden_edition is not None
+    assert [(seg.kind, seg.text) for seg in result.leiden_edition.segments] == [("unclear", "Α")]
+    assert result.text == "Α" and result.mask.max() > 0
+    xml = ET.fromstring(epidoc_xml(result, request))
+    assert xml.findtext(".//t:unclear", namespaces=TEI) == "Α"
+    assert xml.findtext(".//t:editorialDecl/t:p/t:seg", namespaces=TEI) == raw
