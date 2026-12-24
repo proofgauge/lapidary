@@ -47,6 +47,7 @@ SURFACES = {
     "granodiorite",
     "basalt",
     "qumran-scroll",
+    "qumran-scroll-crop",
     "qumran_scroll",
     "dead-sea-parchment",
     "bronze",
