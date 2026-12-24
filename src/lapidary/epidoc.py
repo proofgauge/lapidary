@@ -6,7 +6,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from lapidary.catalog import get_script
-from lapidary.leiden import parse_leiden
+from lapidary.leiden import LeidenSegment, parse_leiden
 from lapidary.pipeline import RenderRequest, RenderResult
 
 
@@ -16,9 +16,12 @@ def _text(value: str) -> str:
 
 def leiden_to_epidoc(text: str) -> str:
     """Convert Leiden+ markup into EpiDoc inline elements."""
-    edition = parse_leiden(text)
+    return _segments_to_epidoc(parse_leiden(text).segments)
+
+
+def _segments_to_epidoc(segments: list[LeidenSegment]) -> str:
     parts: list[str] = []
-    for seg in edition.segments:
+    for seg in segments:
         body = _text(seg.text)
         if seg.kind == "lost":
             parts.append('<gap reason="lost" extent="unknown" unit="character"/>')
@@ -52,8 +55,17 @@ def epidoc_xml(
     # The request may have specified only rendering defaults or may differ from the
     # request that produced result. Its preset must not reattribute the rendered text.
     title = result.title or result.script
-    leiden = result.leiden or result.text
-    edition_xml = leiden_to_epidoc(leiden) if leiden else _text(result.text)
+    raw_input_note = ""
+    if result.leiden_edition is not None:
+        edition_xml = _segments_to_epidoc(result.leiden_edition.segments)
+        raw_input_note = (
+            '<p>Original Leiden input (before normalization/conversion): '
+            f'<seg xml:space="preserve">{_text(result.leiden_edition.source)}</seg></p>'
+        )
+    else:
+        # Existing callers may construct RenderResult directly without an edition.
+        leiden = result.leiden or result.text
+        edition_xml = leiden_to_epidoc(leiden) if leiden else _text(result.text)
     direction = result.direction or "ltr"
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <TEI xmlns="http://www.tei-c.org/ns/1.0">
@@ -77,6 +89,7 @@ def epidoc_xml(
     <encodingDesc>
       <editorialDecl>
         <p>Leiden+ conventions encoded as EpiDoc. Direction: {_text(direction)}.</p>
+        {raw_input_note}
       </editorialDecl>
     </encodingDesc>
   </teiHeader>
