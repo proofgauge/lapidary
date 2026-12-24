@@ -1,4 +1,4 @@
-"""Period-accurate orthography: historical scripts, pointing, and 4th-c. Greek Biblical Uncial."""
+"""Script-specific orthographic normalization, including a procedural Greek majuscule style."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ DEFAULT_PERIOD = {
 QUMRAN_PERIODS = {"hasmonean", "herodian", "qumran"}
 POINTED_PERIODS = {"masoretic", "pointed", "serto", "vocalized"}
 GREEK_UNCIAL_PERIODS = {"uncial-4c", "biblical-uncial", "uncial", "sinaiticus", "vaticanus"}
-GREEK_LUNATE_SIGMA = "Ϲ"  # Ϲ — authentic 4th-century Biblical Uncial lunate sigma
+GREEK_LUNATE_SIGMA = "Ϲ"  # lunate sigma used in the Greek majuscule style
 
 
 def default_period(script: str) -> str:
@@ -88,7 +88,7 @@ def apply_scriptio_continua(text: str) -> str:
 
 
 def to_greek_biblical_uncial(text: str, scriptio_continua: bool = True) -> str:
-    """Convert Greek text to 4th-century Biblical Uncial (majuscule, unaccented, lunate sigma)."""
+    """Normalize Greek for the illustrative majuscule style (uppercase, unaccented, lunate sigma)."""
     decomposed = unicodedata.normalize("NFD", text)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     upper = stripped.upper()
