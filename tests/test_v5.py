@@ -146,7 +146,7 @@ def test_vision_openai_compatible_mocked(monkeypatch, tmp_path: Path):
         return _FakeResponse(json.dumps(payload).encode("utf-8"))
 
     monkeypatch.setenv("LAPIDARY_VISION_API_KEY", "test-key")
-    monkeypatch.setattr("lapidary.vision.urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("lapidary.vision._open_request", fake_urlopen)
     image = np.zeros((32, 48, 3), dtype=np.float32)
     result = transcribe_inscription(
         image,
@@ -183,7 +183,7 @@ def test_vision_anthropic_and_gemini_mocked(monkeypatch):
         return _FakeResponse(json.dumps(payload).encode("utf-8"))
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anth-key")
-    monkeypatch.setattr("lapidary.vision.urllib.request.urlopen", fake_anthropic)
+    monkeypatch.setattr("lapidary.vision._open_request", fake_anthropic)
     greek = transcribe_inscription(np.zeros((16, 16), dtype=np.float32), provider="anthropic", target_lang="en")
     assert greek["transcription"] == "ΓΝΩΘΙ"
 
@@ -212,7 +212,7 @@ def test_vision_anthropic_and_gemini_mocked(monkeypatch):
         return _FakeResponse(json.dumps(payload).encode("utf-8"))
 
     monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
-    monkeypatch.setattr("lapidary.vision.urllib.request.urlopen", fake_gemini)
+    monkeypatch.setattr("lapidary.vision._open_request", fake_gemini)
     egyptian = transcribe_inscription(np.zeros((16, 16), dtype=np.float32), provider="gemini")
     assert "𓋹" in egyptian["transcription"]
 
