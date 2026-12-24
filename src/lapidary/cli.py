@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from lapidary.analyze import analyze_photo
-from lapidary.catalog import get_preset, list_presets, list_scripts
+from lapidary.catalog import list_presets, list_scripts
 from lapidary.drawing import drawing_svg, write_drawing_svg
 from lapidary.epidoc import write_epidoc
 from lapidary.fonts import FONT_FILES, font_path, looks_like_tofu, missing_glyphs
@@ -483,7 +483,14 @@ def main(argv: list[str] | None = None) -> int:
             edition = parse_leiden(result.leiden) if result.leiden else None
             write_drawing_svg(
                 args.svg,
-                drawing_svg(result.mask, edition=edition, gaps=result.gaps, width_mm=args.width_mm),
+                drawing_svg(
+                    result.mask,
+                    edition=edition,
+                    gaps=result.gaps,
+                    width_mm=args.width_mm,
+                    title=result.title or result.script,
+                    description=result.source_description,
+                ),
             )
             print(args.svg)
             if args.out:
@@ -577,14 +584,14 @@ def main(argv: list[str] | None = None) -> int:
                 save_print_png(args.png, result.rgb, dpi=args.dpi)
                 print(args.png)
             if args.svg:
-                preset = get_preset(args.preset) if args.preset else None
                 write_svg(
                     args.svg,
                     result.text,
                     result.script if result.script != "stele" else "latin",
-                    title=preset.title if preset else result.script,
+                    title=result.title or result.script,
                     transliteration=result.transliteration,
                     gloss=result.gloss_en,
+                    description=result.source_description,
                 )
                 print(args.svg)
             return 0
