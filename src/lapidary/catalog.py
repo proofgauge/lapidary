@@ -1469,19 +1469,26 @@ PRESETS: dict[str, Preset] = {
     "greek-uncial": Preset(
         id="greek-uncial",
         script="greek",
-        title="4th-century Biblical Uncial (Codex Sinaiticus)",
+        title="Sinaiticus-inspired Greek majuscule (John 1:1 excerpt)",
         text="Ἐν ἀρχῇ ἦν ὁ λόγος\nκαὶ ὁ λόγος ἦν πρὸς τὸν θεόν",
         transliteration="en archē ēn ho logos / kai ho logos ēn pros ton theon",
         gloss_en="In the beginning was the Word, and the Word was with God.",
         gloss_ja="初めに言があった。言は神と共にあった。",
         source=(
-            "John 1:1 in 4th-century Greek Biblical Uncial (Codex Sinaiticus / Vaticanus): "
-            "unaccented majuscule, lunate sigma, scriptio continua."
+            "Normalized excerpt of the first two clauses of John 1:1. Comparative manuscript reference: "
+            "British Library, Add MS 43725, f.247r (Codex Sinaiticus Project: "
+            "https://www.codexsinaiticus.org/en/manuscript.aspx?book=36). "
+            "This reference does not attest the preset's exact text or layout."
         ),
         direction="ltr",
         technique="ink",
         surface="parchment",
-        notes="Polytonic accents, breathings, lowercase forms, and word spaces are stripped automatically.",
+        notes=(
+            "Manuscript-inspired illustration, not a diplomatic transcription or verified facsimile. "
+            "The modern two-line layout, procedural letterforms and ink are not independently verified "
+            "against the reference; original abbreviations and correction layers are not reconstructed. "
+            "Polytonic accents, breathings, lowercase forms, and word spaces are stripped automatically."
+        ),
         period="uncial-4c",
     ),
     "paleo-yhwh": Preset(
