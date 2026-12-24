@@ -131,6 +131,8 @@ lapidary render --script latin --preset spqr --surface rubbing --out rubbing.png
 lapidary render --script latin --preset spqr --surface squeeze --out squeeze.png
 lapidary render --script phoenician --preset ahiram --direction rtl --out ahiram.png
 lapidary render --script qumran-hebrew --preset isaiah-scroll --out isaiah.png
+# Interior view of a scroll, without treating the image boundary as a physical edge
+lapidary render --script qumran-hebrew --preset isaiah-scroll --surface qumran-scroll-crop --out isaiah-crop.png
 lapidary render --script hebrew --text "חֲזוֹן ישעיהו" --period hasmonean --out hasmonean.png
 lapidary render --script qumran-hebrew --preset war-scroll --period herodian --out herodian.png
 lapidary render --script greek --preset greek-uncial --period uncial-4c --out sinaiticus.png
@@ -194,6 +196,21 @@ lapidary export-3d --script egyptian --preset ankh-wedja-seneb --shape obelisk -
 `--mode raised` lifts the signs instead of cutting them in. `--bevel-mm` chamfers a plaque rim. `--hanging-hole` opens a through-hole near the top of a plaque. Meshes are closed solids intended for Bambu Studio, PrusaSlicer, or Cura.
 
 Animate and video FPS choices: 4, 8, 12, 24, 30, 60. `--mode` for `animate` is `torch`, `reveal`, or `both`.
+
+### Qumran scroll surfaces
+
+Use `--surface qumran-scroll-crop` to show a procedural interior detail of an aged
+scroll. The rectangular image boundary is a crop, not the physical edge of a
+manuscript. The existing `qumran-scroll` surface and its aliases retain their
+aged-edge appearance and default behavior. Neither surface reconstructs a measured
+artifact outline or a photographed page. The crop uses the same seeded leather,
+ink, line positions and text layout; only the artificial four-sided edge darkening
+and edge wear are disabled. Ruling, including its edge fade, remains the legacy
+approximation. The crop surface is also available in the video and RTI surface
+arguments and the local Studio selector.
+
+See [reference evidence and validation status](docs/qumran-crop-evidence.md) for the
+observations that motivate the optional surface and the remaining checks.
 
 ## Library
 
