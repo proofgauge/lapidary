@@ -229,7 +229,11 @@ is also detected automatically as a Leiden abbreviation (use `--leiden` to reque
 Leiden explicitly). This syntax is ambiguous with literal parentheses: it is
 interpreted editorially in these paths, not as literal punctuation. An underdot is
 recognized on a base letter even when other combining accents intervene; this is
-not general grapheme segmentation. The original input is kept in `RenderResult.leiden`; the typed
+not general grapheme segmentation. Fully precomposed dot-below letters such as
+`Ạ` or `Ṣ` can be normal text or scholarly phonetic transcription; they are not
+automatically treated as uncertainty. On explicit `--leiden` input for Latin or
+Greek, their canonical decomposition is recognized as an editorial underdot.
+The original input is kept in `RenderResult.leiden`; the typed
 `leiden_edition` contains the original input, the normalized/converted rendering
 segments and a human-readable display label. EpiDoc exports those segment contents
 and retains the original input in a separate editorial note. Drawing SVG uses the
