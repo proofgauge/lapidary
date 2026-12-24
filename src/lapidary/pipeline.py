@@ -111,6 +111,47 @@ class RenderResult:
     glyph_boxes: list[tuple[int, int, int, int]] = field(default_factory=list)
     align: str = "center"
     period: str = ""
+    text_origin: str = "unknown"
+    content_preset_id: str = ""
+    style_preset_id: str = ""
+    title: str = ""
+    source: str = ""
+    source_notes: str = ""
+    text_conversion: str = ""
+
+    @property
+    def source_description(self) -> str:
+        """Describe the rendered text's origin without authenticating a historical reading."""
+        if self.text_origin == "catalog":
+            parts = [
+                f"Text derived from catalog preset {self.content_preset_id}.",
+                "Generated reconstruction, not a verified facsimile.",
+            ]
+            if self.source:
+                parts.append(f"Catalog source: {self.source}")
+            if self.source_notes:
+                parts.append(f"Catalog notes: {self.source_notes}")
+            parts.append("Catalog attribution and readings are not independently verified.")
+            return " ".join(parts)
+        if self.text_origin in {"user-supplied", "catalog-derived"}:
+            if self.text_origin == "catalog-derived":
+                parts = [
+                    f"Generated text converted from catalog preset {self.content_preset_id}.",
+                    "The catalog reading, reference and translation do not attest the converted output.",
+                ]
+            else:
+                parts = ["User-supplied inscription text. Historical source unverified."]
+                if self.style_preset_id:
+                    parts.append(f"Preset {self.style_preset_id} supplies rendering defaults only.")
+            if self.text_conversion == "decorative-cipher":
+                parts.append("Non-historical decorative cipher; the script remains undeciphered.")
+            elif self.text_conversion == "phonetic":
+                parts.append("Generated phonetic transliteration, not an authenticated ancient reading.")
+            parts.append("Generated rendering, not a verified facsimile.")
+            return " ".join(parts)
+        if self.text_origin == "procedural":
+            return "Built-in illustrative composite. Generated reconstruction, not a verified facsimile."
+        return "Inscription text origin unknown. Historical source unverified."
 
 
 def _looks_like_leiden(text: str) -> bool:
@@ -158,10 +199,10 @@ def _resolve_period(request: RenderRequest, info, preset) -> str:
     return default_period(info.id)
 
 
-def _prepare_text(
+def _prepare_text_with_provenance(
     request: RenderRequest, info, preset, text: str
-) -> tuple[str, str, str, list[dict[str, str]], object]:
-    """Return render text, transliteration, leiden source, mapping, and optional edition."""
+) -> tuple[str, str, str, list[dict[str, str]], object, str]:
+    """Return render text, transliteration, Leiden source, mapping, edition and conversion kind."""
     effective_period = _resolve_period(request, info, preset)
     text = apply_orthography(
         info.id,
@@ -173,8 +214,10 @@ def _prepare_text(
     leiden_on = request.leiden or _looks_like_leiden(text)
     edition = parse_leiden(text) if leiden_on else None
     working = edition.plain if edition else text
-    translit = preset.transliteration if preset else ""
+    # A preset may supply rendering defaults without supplying the inscription text.
+    translit = preset.transliteration if preset and request.text is None else ""
     mapping: list[dict[str, str]] = []
+    conversion = ""
     should_transliterate = info.id != "latin" and (
         request.transliterate
         or request.decorative_cipher
@@ -189,13 +232,14 @@ def _prepare_text(
                     rebuilt.append(seg)
                     continue
                 converted = transliterate(info.id, seg.text, decorative_cipher=request.decorative_cipher)
+                conversion = "phonetic" if converted.historical else "decorative-cipher"
                 rebuilt.append(type(seg)(seg.kind, converted.glyphs))
                 pieces.append(converted.glyphs)
                 mapping.extend(
                     {"source": m.source, "phonetic": m.phonetic, "glyph": m.glyph, "note": m.note}
                     for m in converted.mappings
                 )
-                translit = converted.normalized
+                translit = converted.normalized if converted.historical else converted.label
             edition = type(edition)(
                 source=edition.source,
                 plain="".join(pieces),
@@ -205,6 +249,7 @@ def _prepare_text(
             working = edition.plain
         else:
             converted = transliterate(info.id, working, decorative_cipher=request.decorative_cipher)
+            conversion = "phonetic" if converted.historical else "decorative-cipher"
             working = converted.glyphs
             translit = converted.normalized
             mapping = [
@@ -214,6 +259,16 @@ def _prepare_text(
             if not converted.historical:
                 translit = converted.label
     leiden_src = edition.leiden if edition else ""
+    return working, translit, leiden_src, mapping, edition, conversion
+
+
+def _prepare_text(
+    request: RenderRequest, info, preset, text: str
+) -> tuple[str, str, str, list[dict[str, str]], object]:
+    """Keep the existing text-preparation interface used by the video renderer."""
+    working, translit, leiden_src, mapping, edition, _conversion = _prepare_text_with_provenance(
+        request, info, preset, text
+    )
     return working, translit, leiden_src, mapping, edition
 
 
@@ -343,9 +398,16 @@ def render_still(request: RenderRequest) -> RenderResult:
             transliteration="Rosetta-style trilingual stele",
             gloss_en="Hieroglyphs, Ancient Greek, and a Latin gloss on one weathered stele.",
             gloss_ja="聖刻文字、古代ギリシア語、ラテン語訳を一つの風化した石碑に重ねる。",
+            text_origin="procedural",
+            title="Rosetta-style trilingual stele",
         )
     info, preset, text, technique, surface_name, display = _choose(request)
-    text, translit, leiden_src, mapping, edition = _prepare_text(request, info, preset, text)
+    input_preset = preset if request.text is None else None
+    text, translit, leiden_src, mapping, edition, conversion = _prepare_text_with_provenance(
+        request, info, preset, text
+    )
+    content_preset = input_preset if not conversion else None
+    text_origin = "catalog" if content_preset else "catalog-derived" if input_preset else "user-supplied"
     direction = resolve_direction(request, info, preset)
     surface = make_surface(surface_name, request.width, request.height, seed=request.seed)
     mask, gaps, glyph = build_layout(request, text, info, preset, direction, edition=edition)
@@ -408,8 +470,8 @@ def render_still(request: RenderRequest) -> RenderResult:
         technique=technique,
         text=text,
         transliteration=translit,
-        gloss_en=preset.gloss_en if preset else "",
-        gloss_ja=preset.gloss_ja if preset else "",
+        gloss_en=content_preset.gloss_en if content_preset else "",
+        gloss_ja=content_preset.gloss_ja if content_preset else "",
         leiden=leiden_src,
         direction=direction,
         display=display,
@@ -418,6 +480,13 @@ def render_still(request: RenderRequest) -> RenderResult:
         glyph_boxes=list(glyph.glyph_boxes or []),
         align=glyph.align,
         period=_resolve_period(request, info, preset),
+        text_origin=text_origin,
+        content_preset_id=input_preset.id if input_preset else "",
+        style_preset_id=preset.id if preset else "",
+        title=content_preset.title if content_preset else f"{info.name} inscription",
+        source=content_preset.source if content_preset else "",
+        source_notes=content_preset.notes if content_preset else "",
+        text_conversion=conversion,
     )
 
 
