@@ -195,6 +195,27 @@ lapidary export-3d --script egyptian --preset ankh-wedja-seneb --shape obelisk -
 
 Animate and video FPS choices: 4, 8, 12, 24, 30, 60. `--mode` for `animate` is `torch`, `reveal`, or `both`.
 
+### Reading reports: two sources, not one score
+
+By default, `lapidary read` processes the image on your computer. If you explicitly set
+`--vision-provider`, Lapidary also sends the enhanced inscription image to the configured
+endpoint (including a local server if you configured one). Only use images you are allowed
+to send there; a hosted provider may charge for the call.
+
+The JSON report keeps the offline reading at the top level (`mode: "offline"`).
+`unicode`, `transliteration`, `script`, `direction`, `notes`, `confidence`, and `glyphs`
+all describe that same template match. Its confidence score is not the probability that
+a model's transcription is correct. If enabled, the separate `vision` object contains
+the provider's proposed script, transcription, transliteration, translation, and notes.
+Neither reading is a verified scholarly transcription. An empty string means that field
+was not returned or was left blank.
+
+**Migration from 0.8.0:** clients that previously read the model text from top-level
+`unicode` must use `vision.transcription` when present, rather than treating the offline
+score as evidence for that text. Check `vision` for presence instead of testing
+`mode == "vision"`. The overlay marks offline glyphs; `read --speak` uses the offline
+text and script. With `--json`, speech status goes to stderr so stdout stays valid JSON.
+
 ## Library
 
 ```python
