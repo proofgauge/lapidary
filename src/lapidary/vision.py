@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import io
+import ipaddress
 import json
 import os
 import urllib.error
 import urllib.request
 from typing import Any
+from urllib.parse import urlsplit
 
 import numpy as np
 from PIL import Image
@@ -33,18 +36,92 @@ _PROMPT = (
 )
 
 
-def _api_key(provider: str) -> str:
-    specific = {
-        "openai": "OPENAI_API_KEY",
-        "anthropic": "ANTHROPIC_API_KEY",
-        "gemini": "GEMINI_API_KEY",
-        "openai-compatible": "OPENAI_API_KEY",
-    }[provider]
-    key = os.environ.get("LAPIDARY_VISION_API_KEY") or os.environ.get(specific, "")
+_DEFAULT_BASES = {
+    "openai": "https://api.openai.com/v1",
+    "anthropic": "https://api.anthropic.com",
+    "gemini": "https://generativelanguage.googleapis.com",
+}
+
+_VENDOR_HOSTS = {
+    "openai": "api.openai.com",
+    "anthropic": "api.anthropic.com",
+    "gemini": "generativelanguage.googleapis.com",
+}
+
+_VENDOR_KEYS = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+}
+
+
+def _is_loopback(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _checked_base(provider: str, base_url: str | None) -> tuple[str, bool]:
+    """Validate before credential lookup; return the URL and vendor-origin eligibility."""
+    if provider == "openai-compatible" and base_url is None:
+        raise ValueError("An explicit vision base URL is required for openai-compatible")
+    base = _DEFAULT_BASES.get(provider, "") if base_url is None else base_url
+    # Reject ambiguous URL syntax before urlsplit can silently strip characters.
+    if (
+        not isinstance(base, str)
+        or not base
+        or not base.isascii()
+        or any(ord(ch) <= 32 or ord(ch) == 127 for ch in base)
+        or any(ch in base for ch in "\\?#")
+    ):
+        raise ValueError("Invalid vision base URL")
+    try:
+        parsed = urlsplit(base)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise ValueError("Invalid vision base URL") from None
+    if (
+        not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or "%" in parsed.netloc
+        or port == 0
+    ):
+        raise ValueError("Invalid vision base URL")
+    authority = f"[{host}]" if ":" in host else host
+    if port is not None:
+        authority += f":{port}"
+    if parsed.netloc.lower() != authority.lower():
+        raise ValueError("Invalid vision base URL")
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and _is_loopback(host)):
+        raise ValueError("Vision endpoints require HTTPS except for local loopback HTTP")
+    vendor_origin = (
+        provider in _VENDOR_HOSTS
+        and parsed.scheme == "https"
+        and host == _VENDOR_HOSTS[provider]
+        and port in (None, 443)
+    )
+    return base.rstrip("/"), vendor_origin
+
+
+def _api_key(provider: str, vendor_origin: bool) -> str:
+    key = os.environ.get("LAPIDARY_VISION_API_KEY", "")
+    if not key and vendor_origin:
+        key = os.environ.get(_VENDOR_KEYS[provider], "")
     if not key:
-        raise RuntimeError(
-            f"Vision provider {provider} needs {specific} or LAPIDARY_VISION_API_KEY"
-        )
+        if vendor_origin:
+            raise RuntimeError(
+                f"Vision provider {provider} needs {_VENDOR_KEYS[provider]} or LAPIDARY_VISION_API_KEY"
+            )
+        raise RuntimeError("A custom or compatible vision endpoint needs LAPIDARY_VISION_API_KEY")
+    if not key.isascii() or any(ord(ch) <= 32 or ord(ch) == 127 for ch in key):
+        raise RuntimeError("Invalid vision API credential format")
     return key
 
 
@@ -61,25 +138,41 @@ def _png_b64(image: np.ndarray) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Never replay a credential-bearing request to a different URL.
+        return None
+
+
+def _open_request(request: urllib.request.Request, timeout: float):
+    handlers = [_NoRedirect()]
+    if _is_loopback(urlsplit(request.full_url).hostname or ""):
+        # Loopback requests must not be sent through an environment-configured proxy.
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers).open(request, timeout=timeout)
+
+
 def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: float = 60.0) -> dict[str, Any]:
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", **headers},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", **headers},
+            method="POST",
+        )
+        with _open_request(request, timeout) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Vision API HTTP {exc.code}: {detail[:400]}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Vision API request failed: {exc.reason}") from exc
+        # Do not expose provider error bodies, request URLs, or exception reasons.
+        if 300 <= exc.code < 400:
+            raise RuntimeError("Vision API redirect refused") from None
+        raise RuntimeError(f"Vision API HTTP {exc.code}") from None
+    except (OSError, http.client.HTTPException, ValueError):
+        raise RuntimeError("Vision API request failed") from None
     try:
         parsed = json.loads(body)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("Vision API returned non-JSON") from exc
+    except json.JSONDecodeError:
+        raise RuntimeError("Vision API returned non-JSON") from None
     if not isinstance(parsed, dict):
         raise RuntimeError("Vision API returned an unexpected payload")
     return parsed
@@ -96,7 +189,10 @@ def _extract_json_object(text: str) -> dict[str, Any]:
     end = text.rfind("}")
     if start < 0 or end <= start:
         raise RuntimeError("Vision model did not return a JSON object")
-    parsed = json.loads(text[start : end + 1])
+    try:
+        parsed = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        raise RuntimeError("Vision model returned invalid JSON") from None
     if not isinstance(parsed, dict):
         raise RuntimeError("Vision model JSON was not an object")
     return parsed
@@ -136,12 +232,7 @@ def _gemini_text(payload: dict[str, Any]) -> str:
     return "".join(part.get("text", "") for part in parts if isinstance(part, dict))
 
 
-def _normalize_base(base_url: str | None, default: str) -> str:
-    return (base_url or default).rstrip("/")
-
-
-def _chat_url(base_url: str | None) -> str:
-    base = _normalize_base(base_url, "https://api.openai.com/v1")
+def _chat_url(base: str) -> str:
     if base.endswith("/chat/completions"):
         return base
     if base.endswith("/v1"):
@@ -159,9 +250,17 @@ def transcribe_inscription(
 ) -> dict[str, str]:
     """Send an enhanced inscription image to a vision model and parse the reading."""
     if provider not in PROVIDERS:
-        raise ValueError(f"Unknown vision provider {provider!r}. Use one of: {', '.join(PROVIDERS)}")
-    key = _api_key(provider)
+        raise ValueError(f"Unknown vision provider. Use one of: {', '.join(PROVIDERS)}")
+    base, vendor_origin = _checked_base(provider, base_url)
+    key = _api_key(provider, vendor_origin)
     model_name = model or _DEFAULT_MODELS[provider]
+    if not isinstance(model_name, str):
+        raise ValueError("Invalid vision model ID")
+    if provider == "gemini" and (
+        model_name in {".", ".."}
+        or not all(ch.isascii() and (ch.isalnum() or ch in "._-") for ch in model_name)
+    ):
+        raise ValueError("Gemini vision model must be a single model ID")
     prompt = (
         f"{_PROMPT} Target language for translation: {target_lang}. "
         f"Script hint: {script_hint}."
@@ -170,7 +269,7 @@ def transcribe_inscription(
     data_uri = f"data:image/png;base64,{image_b64}"
 
     if provider in {"openai", "openai-compatible"}:
-        url = _chat_url(base_url)
+        url = _chat_url(base)
         payload = {
             "model": model_name,
             "temperature": 0,
@@ -188,7 +287,6 @@ def transcribe_inscription(
         raw = _post_json(url, payload, {"Authorization": f"Bearer {key}"})
         parsed = _extract_json_object(_openai_text(raw))
     elif provider == "anthropic":
-        base = _normalize_base(base_url, "https://api.anthropic.com")
         url = base + "/v1/messages" if not base.endswith("/v1/messages") else base
         payload = {
             "model": model_name,
@@ -213,8 +311,7 @@ def transcribe_inscription(
         )
         parsed = _extract_json_object(_anthropic_text(raw))
     else:
-        base = _normalize_base(base_url, "https://generativelanguage.googleapis.com")
-        url = f"{base}/v1beta/models/{model_name}:generateContent?key={key}"
+        url = f"{base}/v1beta/models/{model_name}:generateContent"
         payload = {
             "contents": [
                 {
@@ -225,7 +322,7 @@ def transcribe_inscription(
                 }
             ]
         }
-        raw = _post_json(url, payload, {})
+        raw = _post_json(url, payload, {"x-goog-api-key": key})
         parsed = _extract_json_object(_gemini_text(raw))
 
     return {
