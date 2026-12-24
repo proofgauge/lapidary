@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 import numpy as np
@@ -90,7 +91,11 @@ def display_edition(source: str, segments: list[LeidenSegment]) -> LeidenEdition
         if seg.kind == "lost":
             label.append("[---]")
         elif seg.kind == "unclear":
-            label.append("".join(ch if ch.isspace() else ch + "\u0323" for ch in seg.text))
+            label.append("".join(
+                run if run[0].isspace() or unicodedata.category(run[0]).startswith("M")
+                else run + "\u0323"
+                for run in _combining_runs(seg.text)
+            ))
         else:
             delimit = delimiters.get(seg.kind, ("", ""))
             label.append(delimit[0] + seg.text + delimit[1])
@@ -103,24 +108,33 @@ def _strip_underdots(text: str) -> str:
     return text.replace("\u0323", "")
 
 
+def _combining_runs(text: str) -> list[str]:
+    """Group a codepoint with trailing combining marks (not general grapheme segmentation)."""
+    runs: list[str] = []
+    i = 0
+    while i < len(text):
+        end = i + 1
+        while end < len(text) and unicodedata.category(text[end]).startswith("M"):
+            end += 1
+        runs.append(text[i:end])
+        i = end
+    return runs
+
+
 def _split_underdots(text: str) -> list[LeidenSegment]:
-    """Split underdotted letters (a + combining dot below) into unclear segments."""
+    """Recognize dot-below on a base letter even when other accents intervene."""
     if "\u0323" not in text:
         return [LeidenSegment("plain", text)] if text else []
     segments: list[LeidenSegment] = []
     buf: list[str] = []
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if i + 1 < len(text) and text[i + 1] == "\u0323":
+    for run in _combining_runs(text):
+        if "\u0323" in run[1:] and not unicodedata.category(run[0]).startswith("M"):
             if buf:
                 segments.append(LeidenSegment("plain", "".join(buf)))
                 buf = []
-            segments.append(LeidenSegment("unclear", ch))
-            i += 2
+            segments.append(LeidenSegment("unclear", _strip_underdots(run)))
             continue
-        buf.append(ch)
-        i += 1
+        buf.append(run)
     if buf:
         segments.append(LeidenSegment("plain", "".join(buf)))
     return segments
