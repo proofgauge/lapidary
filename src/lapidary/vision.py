@@ -102,6 +102,16 @@ def _extract_json_object(text: str) -> dict[str, Any]:
     return parsed
 
 
+def _text_field(parsed: dict[str, Any], field: str) -> str:
+    """Accept omitted or null fields as unknown, but never turn JSON values into text."""
+    value = parsed.get(field)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise RuntimeError(f"Vision response field '{field}' must be a string or null")
+    return value
+
+
 def _openai_text(payload: dict[str, Any]) -> str:
     choices = payload.get("choices") or []
     if not choices:
@@ -221,10 +231,10 @@ def transcribe_inscription(
     return {
         "provider": provider,
         "model": model_name,
-        "script": str(parsed.get("script", "")),
-        "transcription": str(parsed.get("transcription", "")),
-        "transliteration": str(parsed.get("transliteration", "")),
-        "translation": str(parsed.get("translation", "")),
-        "notes": str(parsed.get("notes", "")),
+        "script": _text_field(parsed, "script"),
+        "transcription": _text_field(parsed, "transcription"),
+        "transliteration": _text_field(parsed, "transliteration"),
+        "translation": _text_field(parsed, "translation"),
+        "notes": _text_field(parsed, "notes"),
         "target_lang": target_lang,
     }
