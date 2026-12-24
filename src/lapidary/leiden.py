@@ -64,10 +64,39 @@ def parse_leiden(text: str) -> LeidenEdition:
         else:
             plain_text = match.group("plain") or ""
             segments.extend(_split_underdots(plain_text))
-    plain = "".join(
+    return LeidenEdition(source=text, plain=_plain_from_segments(segments), segments=segments, leiden=text)
+
+
+def _plain_from_segments(segments: list[LeidenSegment]) -> str:
+    return "".join(
         _strip_underdots(seg.text) for seg in segments if seg.kind not in {"lost", "erased"}
     )
-    return LeidenEdition(source=text, plain=plain, segments=segments, leiden=text)
+
+
+def display_edition(source: str, segments: list[LeidenSegment]) -> LeidenEdition:
+    """Build a normalized/converted display edition; keep the original input separately."""
+    # This label is for human display. Consumers should use the typed segments,
+    # not reparse the label (e.g. a transformed unclear segment may be multi-glyph).
+    delimiters = {
+        "supplied": ("[", "]"),
+        "restored": ("[", "]"),
+        "erased": ("[[", "]]"),
+        "corrected": ("<", ">"),
+        "superfluous": ("{", "}"),
+        "abbreviation": ("(", ")"),
+    }
+    label = []
+    for seg in segments:
+        if seg.kind == "lost":
+            label.append("[---]")
+        elif seg.kind == "unclear":
+            label.append("".join(ch if ch.isspace() else ch + "\u0323" for ch in seg.text))
+        else:
+            delimit = delimiters.get(seg.kind, ("", ""))
+            label.append(delimit[0] + seg.text + delimit[1])
+    return LeidenEdition(
+        source=source, plain=_plain_from_segments(segments), segments=segments, leiden="".join(label)
+    )
 
 
 def _strip_underdots(text: str) -> str:
