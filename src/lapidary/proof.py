@@ -592,7 +592,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
         ("Herodian 1QM War Scroll (1st c. BCE-CE)", "qumran-hebrew", "war-scroll", "qumran-scroll"),
         ("Paleo-Hebrew Tetragrammaton", "paleo-hebrew", "paleo-yhwh", "qumran-scroll"),
         ("Paleo-Leviticus fragment", "paleo-hebrew", "paleo-leviticus", "qumran-scroll"),
-        ("4th-c. Greek Biblical Uncial (Sinaiticus)", "greek", "greek-uncial", "parchment"),
+        ("Sinaiticus-inspired Greek, John 1:1 excerpt", "greek", "greek-uncial", "parchment"),
         ("Imperial Aramaic on papyrus", "aramaic", "aramaic-peace", "papyrus"),
         ("Syriac Estrangela", "syriac", "syriac-abun", "parchment"),
         ("Phoenician Ahiram", "phoenician", "ahiram", "limestone"),
@@ -612,7 +612,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
         ("Meroitic qore", "meroitic", "meroitic-qore", "sandstone"),
         ("Cypriot basileus", "cypriot", "pasileuse", "limestone"),
         ("Tifinagh azul", "tifinagh", "tifinagh-azul", "sandstone"),
-        ("Greek Uncial on blind-ruled scroll", "greek", "greek-uncial", "qumran-scroll"),
+        ("Greek majuscule style on simulated scroll", "greek", "greek-uncial", "qumran-scroll"),
         ("Bronze plate", "latin", "spqr", "bronze"),
     ]
     rows = (len(panels_spec) + 1 + cols - 1) // cols
@@ -624,7 +624,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
     draw = ImageDraw.Draw(sheet)
     draw.text(
         (pad, 16),
-        "Lapidary v0.8 — Hasmonean/Herodian skeletons, Sinaiticus Greek Uncial, 1QM Col. I",
+        "Lapidary v0.8 — Hasmonean/Herodian skeletons, Sinaiticus-inspired Greek, 1QM Col. I",
         font=pil_font("serif", 26),
         fill=(28, 24, 20),
     )
