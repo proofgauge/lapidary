@@ -604,6 +604,81 @@ SCRIPTS: dict[str, ScriptInfo] = {
         iso15924="Phlp",
         default_direction="rtl",
     ),
+    "qumran-hebrew": ScriptInfo(
+        id="qumran-hebrew",
+        name="Qumran Herodian Square Hebrew",
+        name_ja="クムラン・ヘロデ期方形ヘブライ文字",
+        kind="deciphered",
+        unicode_block="U+05D0..U+05EA",
+        default_technique="ink",
+        default_surface="qumran-scroll",
+        font_key="hebrew",
+        description=(
+            "Unpointed Herodian book-hand of the Dead Sea Scrolls, hung from dry-point sirtut. "
+            "Tiberian niqqud and cantillation are medieval and are stripped unless requested."
+        ),
+        iso15924="Hebr",
+        default_direction="rtl",
+    ),
+    "paleo-hebrew": ScriptInfo(
+        id="paleo-hebrew",
+        name="Paleo-Hebrew",
+        name_ja="古ヘブライ文字",
+        kind="deciphered",
+        unicode_block="U+10900..U+10915",
+        default_technique="ink",
+        default_surface="qumran-scroll",
+        font_key="paleo",
+        description=(
+            "Iron Age and Qumran Paleo-Hebrew, drawn as dedicated vector letters so the hand "
+            "never depends on a system font. Used for 11QpaleoLev and the Tetragrammaton."
+        ),
+        iso15924="Phnx",
+        default_direction="rtl",
+    ),
+    "syriac": ScriptInfo(
+        id="syriac",
+        name="Syriac Estrangela",
+        name_ja="シリア文字（エストランゲロ）",
+        kind="deciphered",
+        unicode_block="U+0700..U+074F",
+        default_technique="ink",
+        default_surface="parchment",
+        font_key="syriac",
+        description="Early Syriac Estrangela book-hand, written right to left. Vowel points are later.",
+        iso15924="Syrc",
+        default_direction="rtl",
+    ),
+    "geez": ScriptInfo(
+        id="geez",
+        name="Ge'ez (Classical Ethiopic)",
+        name_ja="ゲエズ文字（古典エチオピア文字）",
+        kind="deciphered",
+        unicode_block="U+1200..U+137F",
+        default_technique="ink",
+        default_surface="parchment",
+        font_key="geez",
+        description="Classical Ethiopic syllabary of Aksum and the Ge'ez Bible, written left to right.",
+        iso15924="Ethi",
+        default_direction="ltr",
+    ),
+    "oracle-bone": ScriptInfo(
+        id="oracle-bone",
+        name="Oracle Bone Script",
+        name_ja="甲骨文字",
+        kind="deciphered",
+        unicode_block="unencoded; dedicated vector graphs",
+        default_technique="carve",
+        default_surface="wood",
+        font_key="oracle",
+        description=(
+            "Shang oracle-bone graphs drawn as dedicated vectors. Columns run top to bottom and "
+            "start at the right. Readings follow conventional graph identifications; Shang phonology "
+            "is not claimed as certain."
+        ),
+        iso15924="Hani",
+        default_direction="vertical",
+    ),
 }
 
 
@@ -1350,6 +1425,85 @@ PRESETS: dict[str, Preset] = {
         technique="ink",
         surface="parchment",
     ),
+    "isaiah-scroll": Preset(
+        id="isaiah-scroll",
+        script="qumran-hebrew",
+        title="Great Isaiah Scroll opening",
+        text="חזון ישעיהו בן אמוץ\nאשר חזה על יהודה וירושלם",
+        transliteration="ḥazon yeshaʿyahu ben amots / asher ḥazah ʿal yehudah virushalayim",
+        gloss_en="The vision of Isaiah son of Amoz, which he saw concerning Judah and Jerusalem.",
+        gloss_ja="アモツの子イザヤの幻。ユダとエルサレムについて彼が見たもの。",
+        source="1QIsa^a, Isaiah 1:1, Great Isaiah Scroll, Qumran, late 2nd century BCE. Unpointed Herodian hand.",
+        direction="rtl",
+        technique="ink",
+        surface="qumran-scroll",
+        notes="Niqqud and cantillation are absent, as on the Qumran manuscript.",
+    ),
+    "paleo-yhwh": Preset(
+        id="paleo-yhwh",
+        script="paleo-hebrew",
+        title="Tetragrammaton in Paleo-Hebrew",
+        text="𐤉𐤄𐤅𐤄",
+        transliteration="yhwh",
+        gloss_en="The divine name, written in Paleo-Hebrew inside square-script scrolls.",
+        gloss_ja="神名。方形文字の巻物の中で古ヘブライ文字で書かれる。",
+        source="Qumran practice of writing the Tetragrammaton in Paleo-Hebrew, as in 11QPs^a and related scrolls.",
+        direction="rtl",
+        technique="ink",
+        surface="qumran-scroll",
+    ),
+    "paleo-leviticus": Preset(
+        id="paleo-leviticus",
+        script="paleo-hebrew",
+        title="Paleo-Leviticus opening",
+        text="𐤅𐤉𐤒𐤓𐤀 𐤀𐤋 𐤌𐤔𐤄",
+        transliteration="wyqrʾ ʾl mšh",
+        gloss_en="And he called to Moses: the opening of Leviticus in Paleo-Hebrew.",
+        gloss_ja="そしてモーセに呼びかけた。古ヘブライ文字によるレビ記の冒頭。",
+        source="11QpaleoLev, Leviticus 1:1, Qumran Paleo-Hebrew Leviticus.",
+        direction="rtl",
+        technique="ink",
+        surface="qumran-scroll",
+    ),
+    "syriac-abun": Preset(
+        id="syriac-abun",
+        script="syriac",
+        title="Our Father in Estrangela",
+        text="ܐܒܘܢ ܕܒܫܡܝܐ",
+        transliteration="ʾabun d-bašmayya",
+        gloss_en="Our Father who is in heaven.",
+        gloss_ja="天にいます我らの父。",
+        source="Opening of the Syriac Lord's Prayer, Matthew 6:9, Estrangela.",
+        direction="rtl",
+        technique="ink",
+        surface="parchment",
+    ),
+    "geez-besme": Preset(
+        id="geez-besme",
+        script="geez",
+        title="In the name of the Father",
+        text="በስመ፡ አብ፡ ወወልድ፡ ወመንፈስ፡ ቅዱስ",
+        transliteration="ba-sema ʾab wa-wald wa-manfas qeddus",
+        gloss_en="In the name of the Father, and of the Son, and of the Holy Spirit.",
+        gloss_ja="父と子と聖霊の名によって。",
+        source="Standard Ge'ez Trinitarian opening, Classical Ethiopic.",
+        technique="ink",
+        surface="parchment",
+    ),
+    "oracle-divination": Preset(
+        id="oracle-divination",
+        script="oracle-bone",
+        title="Gui-mao divination",
+        text="OB-GUI OB-MAO OB-BU OB-ZHEN\nOB-WANG OB-QI OB-TIAN2",
+        transliteration="gui mao bu zhen / wang qi tian",
+        gloss_en="On gui-mao day, cracked and divined: will the king hunt? Conventional graph identifications.",
+        gloss_ja="癸卯の日に卜して貞う。王は田するか。字形の通説的同定による。",
+        source="Typical Shang divinatory formula, drawn after published oracle-bone graph shapes.",
+        direction="vertical",
+        technique="carve",
+        surface="wood",
+        notes="Shang pronunciation is reconstructed separately; the reading here is a conventional identification.",
+    ),
 }
 
 
@@ -1399,7 +1553,49 @@ DEFAULT_PRESET = {
     "old_permic": "old-permic-an",
     "tifinagh": "tifinagh-azul",
     "psalter_pahlavi": "psalter-mlk",
+    "qumran-hebrew": "isaiah-scroll",
+    "paleo-hebrew": "paleo-yhwh",
+    "syriac": "syriac-abun",
+    "geez": "geez-besme",
+    "oracle-bone": "oracle-divination",
 }
+
+
+SCRIPT_ALIASES = {
+    "hebrew": "qumran-hebrew",
+    "dss": "qumran-hebrew",
+    "dead-sea-hebrew": "qumran-hebrew",
+    "qumran_hebrew": "qumran-hebrew",
+    "dead_sea_hebrew": "qumran-hebrew",
+    "old-hebrew": "paleo-hebrew",
+    "paleo_hebrew": "paleo-hebrew",
+    "old_hebrew": "paleo-hebrew",
+    "etruscan": "old_italic",
+    "old-italic": "old_italic",
+    "old-turkic": "old_turkic",
+    "old-persian": "old_persian",
+    "oracle_bone": "oracle-bone",
+    "ge'ez": "geez",
+    "ethiopic": "geez",
+    "syriac-estrangela": "syriac",
+}
+
+
+def canonical_script(script_id: str) -> str:
+    key = (script_id or "").strip()
+    if key in SCRIPTS:
+        return key
+    if key in SCRIPT_ALIASES:
+        return SCRIPT_ALIASES[key]
+    hyphen = key.replace("_", "-")
+    if hyphen in SCRIPTS:
+        return hyphen
+    if hyphen in SCRIPT_ALIASES:
+        return SCRIPT_ALIASES[hyphen]
+    underscored = key.replace("-", "_")
+    if underscored in SCRIPTS:
+        return underscored
+    return key
 
 
 def list_scripts() -> list[ScriptInfo]:
@@ -1410,12 +1606,14 @@ def list_presets(script: str | None = None) -> list[Preset]:
     presets = list(PRESETS.values())
     if script is None:
         return presets
-    return [p for p in presets if p.script == script]
+    canonical = canonical_script(script)
+    return [p for p in presets if p.script == canonical]
 
 
 def get_script(script_id: str) -> ScriptInfo:
+    canonical = canonical_script(script_id)
     try:
-        return SCRIPTS[script_id]
+        return SCRIPTS[canonical]
     except KeyError as exc:
         known = ", ".join(SCRIPTS)
         raise KeyError(f"Unknown script {script_id!r}. Known: {known}") from exc
@@ -1435,6 +1633,7 @@ def resolve_text(
     text: str | None = None,
 ) -> tuple[ScriptInfo, Preset | None, str]:
     info = get_script(script)
+    script = info.id
     chosen: Preset | None = None
     if preset:
         chosen = get_preset(preset)

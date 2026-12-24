@@ -44,6 +44,15 @@ DECIPHERED = {
     "cypriot": "Cypriot syllabary, Arcado-Cypriot reading",
     "lycian": "Lycian, conventional Anatolian reading",
     "avestan": "Avestan, conventional reading",
+    "qumran-hebrew": "Second Temple / Qumran Hebrew, reconstructed with pharyngeals and emphatics",
+    "paleo-hebrew": "Iron Age and Qumran Hebrew, reconstructed consonantal reading",
+    "syriac": "Classical Syriac, Estrangela conventional reading",
+    "geez": "Classical Ethiopic / Ge'ez, conventional reading",
+    "samaritan": "Samaritan Hebrew, conventional reading",
+    "glagolitic": "Old Church Slavonic in Glagolitic, conventional reading",
+    "meroitic": "Meroitic, conventional letter values",
+    "tifinagh": "Tifinagh / Libyco-Berber, conventional letter values",
+    "oracle-bone": "Shang oracle-bone graphs, conventional identifications; phonology not certain",
 }
 
 UNDECIPHERED = {"linear_a", "phaistos", "rongorongo", "indus"}
@@ -103,6 +112,12 @@ _CONSONANTS = {
     "z": ("fric", 0.09, True),
     "ʃ": ("fric", 0.10, False),
     "h": ("fric", 0.07, False),
+    "ħ": ("fric", 0.10, False),
+    "ʕ": ("fric", 0.09, True),
+    "ʔ": ("burst", 0.04, False),
+    "q": ("burst", 0.07, False),
+    "tˤ": ("burst", 0.07, False),
+    "sˤ": ("fric", 0.10, False),
     "x": ("fric", 0.09, False),
     "θ": ("fric", 0.08, False),
     "l": ("liquid", 0.07, True),
@@ -135,6 +150,7 @@ class SpeakResult:
 
 def pronunciation_status(script: str) -> str:
     info = get_script(script)
+    script = info.id
     if script in UNDECIPHERED or info.kind == "undeciphered":
         return "undeciphered"
     if script in DECIPHERED:
@@ -214,6 +230,30 @@ def _strip_marks(text: str) -> str:
     return "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
 
 
+_HEBREW_IPA = {
+    "א": "ʔ", "ב": "b", "ג": "g", "ד": "d", "ה": "h", "ו": "w", "ז": "z", "ח": "ħ",
+    "ט": "tˤ", "י": "j", "כ": "k", "ך": "k", "ל": "l", "מ": "m", "ם": "m", "נ": "n",
+    "ן": "n", "ס": "s", "ע": "ʕ", "פ": "p", "ף": "p", "צ": "sˤ", "ץ": "sˤ", "ק": "q",
+    "ר": "r", "ש": "ʃ", "ת": "t",
+    "ʾ": "ʔ", "ʿ": "ʕ", "ḥ": "ħ", "ṭ": "tˤ", "ṣ": "sˤ", "š": "ʃ", "ś": "ʃ",
+    "a": "a", "e": "e", "i": "i", "o": "o", "u": "u",
+}
+
+
+def _hebrew_ipa(speakable: str) -> str:
+    out: list[str] = []
+    for ch in speakable:
+        if ch.isspace() or ch in "/·":
+            out.append(" ")
+            continue
+        if ch in _HEBREW_IPA:
+            out.append(_HEBREW_IPA[ch])
+            continue
+        folded = ch.lower()
+        out.append(_HEBREW_IPA.get(folded, folded if folded.isalpha() else ""))
+    return " ".join("".join(out).split())
+
+
 def to_ipa(script: str, speakable: str) -> str:
     plain = _strip_marks(speakable)
     if script == "greek":
@@ -250,6 +290,9 @@ def to_ipa(script: str, speakable: str) -> str:
             i += 1
         return " ".join("".join(out).split())
 
+    if script in {"qumran-hebrew", "paleo-hebrew"}:
+        return _hebrew_ipa(speakable)
+
     # Default: classical-style letter values, keeping word spaces.
     out = []
     i = 0
@@ -282,7 +325,7 @@ def to_ipa(script: str, speakable: str) -> str:
 def _phonemes(ipa: str) -> list[str]:
     phones: list[str] = []
     i = 0
-    multi = ("tʰ", "pʰ", "kʰ", "dʒ", "ɛː", "ɔː", "ks", "ps")
+    multi = ("tʰ", "pʰ", "kʰ", "tˤ", "sˤ", "dʒ", "ɛː", "ɔː", "ks", "ps")
     while i < len(ipa):
         if ipa[i].isspace():
             phones.append(" ")
@@ -541,8 +584,9 @@ def speak(
     reverb: str = "none",
     rate: float = 1.0,
 ) -> SpeakResult:
-    status = pronunciation_status(script)
     info = get_script(script)
+    script = info.id
+    status = pronunciation_status(script)
     if status == "undeciphered":
         source = text or (get_preset(preset).text if preset else "")
         return SpeakResult(

@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from lapidary.catalog import get_script, resolve_text
-from lapidary.epigraphy import draw_scale_bar, render_rubbing, render_squeeze
+from lapidary.catalog import canonical_script, get_script, resolve_text
+from lapidary.epigraphy import draw_publication_scale, draw_scale_bar, render_rubbing, render_squeeze
 from lapidary.glyphs import (
     embolden_mask,
     raster_boustrophedon,
@@ -18,11 +18,14 @@ from lapidary.glyphs import (
     raster_svg_sequence,
     raster_vertical,
 )
+from lapidary.hebrew_hand import raster_qumran_hebrew
 from lapidary.inscribe import render_inscribed
 from lapidary.leiden import apply_lacunae, parse_leiden, raster_leiden
 from lapidary.materials import make_surface
+from lapidary.orthography import apply_orthography
 from lapidary.perspective import load_rgb, parse_quad, warp_onto
 from lapidary.transliterate import needs_transliteration, transliterate
+from lapidary.vector_scripts import raster_oracle_bone, raster_paleo_hebrew
 from lapidary.weathering import PIGMENTS, apply_pigment, apply_weathering
 
 TECHNIQUES = {"carve", "impress", "stamp", "ink"}
@@ -41,6 +44,10 @@ SURFACES = {
     "steatite",
     "granodiorite",
     "basalt",
+    "qumran-scroll",
+    "qumran_scroll",
+    "dead-sea-parchment",
+    "bronze",
 }
 DISPLAY_SURFACES = {"rubbing", "squeeze", "drawing"}
 DIRECTIONS = {"ltr", "rtl", "vertical", "boustrophedon"}
@@ -76,6 +83,10 @@ class RenderRequest:
     chips: float = 0.0
     lichen: float = 0.0
     water_streaks: float = 0.0
+    period: str | None = None
+    vocalization: str | None = None
+    scriptio_continua: bool = False
+    scale_bar_mm: float | None = None
 
 
 @dataclass
@@ -95,6 +106,9 @@ class RenderResult:
     display: str = ""
     mapping: list[dict[str, str]] = field(default_factory=list)
     gaps: list[tuple[int, int, int, int]] = field(default_factory=list)
+    glyph_boxes: list[tuple[int, int, int, int]] = field(default_factory=list)
+    align: str = "center"
+    period: str = ""
 
 
 def _looks_like_leiden(text: str) -> bool:
@@ -112,6 +126,7 @@ def resolve_direction(request: RenderRequest, info, preset) -> str:
 
 
 def _choose(request: RenderRequest):
+    request.script = canonical_script(request.script)
     info, preset, text = resolve_text(request.script, request.preset, request.text)
     technique = request.technique or (
         preset.technique if preset and preset.technique != "auto" else info.default_technique
@@ -124,6 +139,8 @@ def _choose(request: RenderRequest):
     )
     if technique not in TECHNIQUES:
         raise ValueError(f"Unknown technique {technique!r}")
+    if surface in {"qumran_scroll", "dead-sea-parchment"}:
+        surface = "qumran-scroll"
     if surface not in SURFACES:
         raise ValueError(f"Unknown surface {surface!r}")
     if request.pigment not in PIGMENTS:
@@ -135,6 +152,13 @@ def _prepare_text(
     request: RenderRequest, info, preset, text: str
 ) -> tuple[str, str, str, list[dict[str, str]], object]:
     """Return render text, transliteration, leiden source, mapping, and optional edition."""
+    text = apply_orthography(
+        info.id,
+        text,
+        period=request.period,
+        vocalization=request.vocalization,
+        scriptio_continua=request.scriptio_continua,
+    )
     leiden_on = request.leiden or _looks_like_leiden(text)
     edition = parse_leiden(text) if leiden_on else None
     working = edition.plain if edition else text
@@ -183,7 +207,7 @@ def _prepare_text(
 
 
 def build_layout(request: RenderRequest, text: str, info, preset, direction: str, edition=None):
-    preferred = None if info.font_key == "svg" else info.font_key
+    preferred = None if info.font_key in {"svg", "paleo", "oracle"} else info.font_key
     layout = preset.layout if preset else "lines"
     gaps: list[tuple[int, int, int, int]] = []
     if edition is not None:
@@ -194,6 +218,12 @@ def build_layout(request: RenderRequest, text: str, info, preset, direction: str
             preferred,
             direction="rtl" if direction == "rtl" else "ltr",
         )
+    elif info.id == "qumran-hebrew":
+        glyph = raster_qumran_hebrew(text, request.width, request.height, preferred or "hebrew", seed=request.seed)
+    elif info.id == "paleo-hebrew":
+        glyph = raster_paleo_hebrew(text, request.width, request.height)
+    elif info.id == "oracle-bone":
+        glyph = raster_oracle_bone(text, request.width, request.height)
     elif info.font_key == "svg":
         glyph = raster_svg_sequence(text, request.width, request.height, info.id, direction=direction)
     elif request.cartouche or layout == "cartouche":
@@ -214,8 +244,8 @@ def build_layout(request: RenderRequest, text: str, info, preset, direction: str
             request.width,
             request.height,
             preferred,
-            columns_rtl=info.id == "egyptian" or info.default_direction == "rtl",
-            upward=False,
+            columns_rtl=info.id in {"egyptian", "oracle-bone"} or info.default_direction in {"rtl", "vertical"},
+            upward=info.id == "ogham",
         )
     elif direction == "boustrophedon":
         start_rtl = info.default_direction == "rtl" or info.id == "anatolian"
@@ -241,12 +271,12 @@ def build_layout(request: RenderRequest, text: str, info, preset, direction: str
     already_thick = request.cartouche or layout in {"spiral", "cartouche"} or request.layout == "spiral"
     if not already_thick and (info.font_key in {"egyptian", "phaistos"} or info.id in {"greek", "latin"}):
         mask = embolden_mask(mask, radius=1)
-    return mask, gaps
+    return mask, gaps, glyph
 
 
 def build_mask(request: RenderRequest, text: str, info, preset) -> np.ndarray:
     direction = resolve_direction(request, info, preset)
-    mask, _gaps = build_layout(request, text, info, preset, direction)
+    mask, _gaps, _glyph = build_layout(request, text, info, preset, direction)
     return mask
 
 
@@ -286,7 +316,9 @@ def render_still(request: RenderRequest) -> RenderResult:
     text, translit, leiden_src, mapping, edition = _prepare_text(request, info, preset, text)
     direction = resolve_direction(request, info, preset)
     surface = make_surface(surface_name, request.width, request.height, seed=request.seed)
-    mask, gaps = build_layout(request, text, info, preset, direction, edition=edition)
+    mask, gaps, glyph = build_layout(request, text, info, preset, direction, edition=edition)
+    if info.id in {"qumran-hebrew", "paleo-hebrew"} and surface.kind == "paper":
+        mask = _carbon_flake(mask, request.seed)
     rgb, height = render_inscribed(
         surface,
         mask,
@@ -322,7 +354,9 @@ def render_still(request: RenderRequest) -> RenderResult:
             rgb = render_rubbing(height, seed=request.seed)
         elif display == "squeeze":
             rgb = render_squeeze(height, seed=request.seed)
-    if request.scale_bar and display != "drawing":
+    if request.scale_bar_mm:
+        rgb = draw_publication_scale(rgb, request.scale_bar_mm)
+    elif request.scale_bar and display != "drawing":
         rgb = draw_scale_bar(rgb, request.width_mm)
     if request.background and request.quad:
         background = load_rgb(request.background)
@@ -349,9 +383,20 @@ def render_still(request: RenderRequest) -> RenderResult:
         display=display,
         mapping=mapping,
         gaps=gaps,
+        glyph_boxes=list(glyph.glyph_boxes or []),
+        align=glyph.align,
+        period=request.period or "",
     )
+
+
+def _carbon_flake(mask: np.ndarray, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed + 41)
+    flake = rng.random(mask.shape) > 0.992
+    pooled = np.clip(mask * (1.05 + 0.12 * (mask > 0.55)), 0, 1)
+    pooled[flake & (mask > 0.25)] *= 0.35
+    return pooled.astype(np.float32)
 
 
 def default_request_for(script: str) -> RenderRequest:
     get_script(script)
-    return RenderRequest(script=script)
+    return RenderRequest(script=canonical_script(script))

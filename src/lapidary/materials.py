@@ -43,6 +43,10 @@ def make_surface(name: str, width: int, height: int, seed: int = 7) -> Surface:
         "steatite": _steatite,
         "granodiorite": _granodiorite,
         "basalt": _basalt,
+        "qumran-scroll": _qumran_scroll,
+        "qumran_scroll": _qumran_scroll,
+        "dead-sea-parchment": _qumran_scroll,
+        "bronze": _bronze,
     }
     if name not in makers:
         known = ", ".join(makers)
@@ -140,27 +144,177 @@ def _terracotta(w: int, h: int, seed: int) -> Surface:
 
 
 def _papyrus(w: int, h: int, seed: int) -> Surface:
-    fiber = fbm(h, w, seed, octaves=4, scale=18)
-    strips = 0.5 + 0.5 * np.sin(np.linspace(0, h / 7.5, h, dtype=np.float32))[:, None]
-    stain = fbm(h, w, seed + 3, octaves=3, scale=90)
-    height = 0.25 * fiber + 0.15 * strips
-    albedo = _rgb(h, w, (0.78, 0.68, 0.42))
-    albedo[..., 0] *= 0.9 + 0.12 * strips
-    albedo[..., 1] *= 0.88 + 0.1 * fiber
-    albedo *= (0.92 + 0.1 * stain)[..., None]
-    # Horizontal reed joins.
-    albedo *= (0.94 + 0.06 * strips)[..., None]
-    return Surface("papyrus", np.clip(albedo, 0, 1), height.astype(np.float32), 0.7 + 0.2 * fiber, "paper")
+    """Cyperus papyrus: horizontal recto bundles, faint vertical verso, pith speckles, splits."""
+    rng = np.random.default_rng(seed)
+    pith = fbm(h, w, seed, octaves=4, scale=16)
+    stain = fbm(h, w, seed + 3, octaves=4, scale=70)
+    moisture = fbm(h, w, seed + 8, octaves=3, scale=110)
+    # Strong horizontal recto strips.
+    strip_h = max(6, h // 18)
+    recto = np.zeros((h, w), dtype=np.float32)
+    for y in range(0, h, strip_h):
+        wobble = int(2 * np.sin(y / 17.0 + seed))
+        y0 = min(h - 1, max(0, y + wobble))
+        recto[y0 : min(h, y0 + max(2, strip_h - 2)), :] = 0.55 + 0.45 * pith[y0 : min(h, y0 + max(2, strip_h - 2)), :]
+        if y0 + strip_h - 1 < h:
+            recto[y0 + strip_h - 1, :] = 0.15
+    # Subtle vertical verso fibres.
+    verso = 0.5 + 0.5 * np.sin(np.linspace(0, w / 3.4, w, dtype=np.float32) + 2.0 * pith[0])
+    verso = np.broadcast_to(verso, (h, w))
+    splits = cracks(h, w, seed + 12, count=5)
+    height = 0.22 * pith + 0.28 * recto + 0.08 * verso - 0.05 * splits
+    albedo = _rgb(h, w, (0.76, 0.64, 0.38))
+    albedo[..., 0] *= 0.86 + 0.18 * recto
+    albedo[..., 1] *= 0.84 + 0.14 * pith
+    albedo[..., 2] *= 0.80 + 0.10 * verso
+    albedo *= (0.90 + 0.12 * stain)[..., None]
+    albedo *= (0.94 + 0.08 * moisture)[..., None]
+    # Dark vascular pith speckles.
+    speck = rng.random((h, w)) > 0.982
+    albedo[speck] *= 0.55
+    # Frayed left and right edges.
+    edge = np.clip((np.minimum(np.arange(w), w - 1 - np.arange(w)) / max(8, w // 28)), 0, 1)
+    albedo *= (0.72 + 0.28 * edge)[None, :, None]
+    height *= 0.85 + 0.15 * edge[None, :]
+    return Surface("papyrus", np.clip(albedo, 0, 1), height.astype(np.float32), 0.68 + 0.22 * pith, "paper")
+
+
+def _follicle_field(h: int, w: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    field = np.zeros((h, w), dtype=np.float32)
+    clusters = max(18, (h * w) // 1800)
+    for _ in range(clusters):
+        cy = int(rng.integers(0, h))
+        cx = int(rng.integers(0, w))
+        n = int(rng.integers(4, 11))
+        for _k in range(n):
+            y = int(np.clip(cy + rng.integers(-3, 4), 0, h - 1))
+            x = int(np.clip(cx + rng.integers(-3, 4), 0, w - 1))
+            field[y, x] = 1.0
+    return gaussian_filter(field, sigma=0.45)
+
+
+def _stain_rings(h: int, w: int, seed: int, count: int = 4) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w]
+    rings = np.zeros((h, w), dtype=np.float32)
+    for _ in range(count):
+        cy = rng.uniform(0.1 * h, 0.9 * h)
+        cx = rng.uniform(0.1 * w, 0.9 * w)
+        radius = rng.uniform(0.08, 0.22) * min(h, w)
+        dist = np.hypot(yy - cy, xx - cx)
+        ring = np.exp(-0.5 * ((dist - radius) / max(2.0, radius * 0.08)) ** 2)
+        rings = np.maximum(rings, ring.astype(np.float32))
+    return rings
+
+
+def _torn_edges(h: int, w: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w]
+    jag = fbm(h, w, seed, octaves=4, scale=18)
+    margin = 0.045 + 0.04 * jag
+    dist = np.minimum.reduce(
+        [
+            yy / max(h - 1, 1),
+            1.0 - yy / max(h - 1, 1),
+            xx / max(w - 1, 1),
+            1.0 - xx / max(w - 1, 1),
+        ]
+    )
+    torn = np.clip((margin - dist) / 0.04, 0, 1)
+    # Occasional deeper bites.
+    bite = rng.random()
+    if bite > 0.2:
+        torn = np.maximum(torn, np.clip((0.08 - dist) * (jag > 0.72), 0, 1))
+    return torn.astype(np.float32)
+
+
+def _parchment_body(w: int, h: int, seed: int, name: str, aged: bool) -> Surface:
+    mottling = fbm(h, w, seed, octaves=5, scale=48)
+    foxing = fbm(h, w, seed + 4, octaves=4, scale=22)
+    follicles = _follicle_field(h, w, seed + 2)
+    rings = _stain_rings(h, w, seed + 6, count=5 if aged else 3)
+    crease = cracks(h, w, seed + 9, count=4 if aged else 2)
+    seam = np.zeros((h, w), dtype=np.float32)
+    seam_x = w // 2
+    seam[:, max(0, seam_x - 1) : min(w, seam_x + 2)] = 1.0
+    stitch = np.zeros((h, w), dtype=np.float32)
+    for y in range(8, h - 8, 11):
+        stitch[y : y + 2, max(0, seam_x - 3) : min(w, seam_x + 4)] = 1.0
+    holes = np.zeros((h, w), dtype=np.float32)
+    rng = np.random.default_rng(seed + 15)
+    yy, xx = np.mgrid[0:h, 0:w]
+    for _ in range(5 if aged else 2):
+        cy = int(rng.integers(h // 8, 7 * h // 8))
+        cx = int(rng.integers(w // 8, 7 * w // 8))
+        rad = float(rng.uniform(2.2, 5.5))
+        holes = np.maximum(holes, np.clip(1.0 - np.hypot(yy - cy, xx - cx) / rad, 0, 1))
+    torn = _torn_edges(h, w, seed + 18) if aged else np.zeros((h, w), dtype=np.float32)
+    height = (
+        0.16 * mottling
+        + 0.05 * follicles
+        - 0.07 * crease
+        - 0.04 * seam
+        + 0.03 * stitch
+        - 0.18 * holes
+        - 0.10 * torn
+    )
+    base = (0.74, 0.60, 0.40) if aged else (0.80, 0.72, 0.55)
+    albedo = _rgb(h, w, base)
+    albedo *= (0.86 + 0.16 * mottling)[..., None]
+    albedo[..., 0] *= 0.94 + 0.08 * foxing
+    albedo[..., 1] *= 0.90 + 0.06 * foxing
+    # Foxing spots and water-tide rings.
+    fox = np.clip((foxing - 0.62) * 2.4, 0, 1)
+    albedo[..., 0] *= 1.0 - 0.10 * fox
+    albedo[..., 1] *= 1.0 - 0.16 * fox
+    albedo[..., 2] *= 1.0 - 0.22 * fox
+    albedo *= (1.0 - 0.18 * rings)[..., None]
+    albedo[follicles > 0.35] *= 0.62
+    albedo *= (1.0 - 0.12 * crease)[..., None]
+    albedo *= (1.0 - 0.10 * seam)[..., None]
+    # Worm holes with darkened oxidized rims.
+    rim = np.clip(holes * 1.6, 0, 1) * (1.0 - holes)
+    albedo *= (1.0 - 0.55 * holes)[..., None]
+    albedo[..., 0] *= 1.0 - 0.25 * rim
+    albedo[..., 1] *= 1.0 - 0.35 * rim
+    albedo *= (1.0 - 0.45 * torn)[..., None]
+    return Surface(name, np.clip(albedo, 0, 1), height.astype(np.float32), 0.62 + 0.22 * mottling, "paper")
 
 
 def _parchment(w: int, h: int, seed: int) -> Surface:
-    mottling = fbm(h, w, seed, octaves=5, scale=50)
-    follicles = fbm(h, w, seed + 2, octaves=3, scale=10)
-    height = 0.2 * mottling + 0.08 * follicles
-    albedo = _rgb(h, w, (0.80, 0.72, 0.55))
-    albedo *= (0.88 + 0.16 * mottling)[..., None]
-    albedo[..., 2] *= 0.92 + 0.08 * follicles
-    return Surface("parchment", np.clip(albedo, 0, 1), height.astype(np.float32), 0.66 + 0.2 * mottling, "paper")
+    return _parchment_body(w, h, seed, "parchment", aged=True)
+
+
+def _qumran_scroll(w: int, h: int, seed: int) -> Surface:
+    surf = _parchment_body(w, h, seed, "qumran-scroll", aged=True)
+    # Faint dry-point sirtut: horizontal ruling and a right-hand column guide.
+    spacing = max(16, h // 14)
+    for y in range(spacing, h - 8, spacing):
+        surf.albedo[y : y + 1, :, :] *= 0.93
+        surf.height[y : y + 1, :] -= 0.012
+    guide = max(10, w // 12)
+    surf.albedo[:, w - guide : w - guide + 1, :] *= 0.94
+    surf.height[:, w - guide : w - guide + 1] -= 0.01
+    # Warm ochre-tan cave staining.
+    surf.albedo[..., 0] = np.clip(surf.albedo[..., 0] * 1.04, 0, 1)
+    surf.albedo[..., 2] = np.clip(surf.albedo[..., 2] * 0.92, 0, 1)
+    return surf
+
+
+def _bronze(w: int, h: int, seed: int) -> Surface:
+    grain = fbm(h, w, seed, octaves=5, scale=28)
+    patina = fbm(h, w, seed + 3, octaves=4, scale=40)
+    height = 0.18 * grain + 0.06 * patina
+    albedo = _rgb(h, w, (0.42, 0.34, 0.18))
+    albedo[..., 0] *= 0.88 + 0.16 * grain
+    albedo[..., 1] *= 0.86 + 0.18 * patina
+    albedo[..., 2] *= 0.70 + 0.12 * grain
+    # Verdigris bloom.
+    bloom = np.clip((patina - 0.58) * 2.0, 0, 1)
+    albedo[..., 1] = np.clip(albedo[..., 1] + 0.18 * bloom, 0, 1)
+    albedo[..., 2] = np.clip(albedo[..., 2] + 0.08 * bloom, 0, 1)
+    return Surface("bronze", np.clip(albedo, 0, 1), height.astype(np.float32), 0.38 + 0.2 * grain, "metal")
 
 
 def _notebook(w: int, h: int, seed: int) -> Surface:
