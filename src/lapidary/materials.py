@@ -272,13 +272,38 @@ def _parchment(w: int, h: int, seed: int) -> Surface:
     return _parchment_body(w, h, seed, "parchment", aged=True)
 
 
+def qumran_ruling_lines(h: int) -> list[int]:
+    """Dry-point blind-ruled sirtut groove y-positions for a Qumran scroll plate."""
+    spacing = max(18, h // 12)
+    return list(range(spacing, max(spacing + 1, h - 10), spacing))
+
+
+def _apply_blind_ruling(surf: Surface, seed: int) -> None:
+    """Score subtle dry-point blind-ruled grooves (bone stylus, no ink)."""
+    h, w = surf.height.shape
+    lines = qumran_ruling_lines(h)
+    rng = np.random.default_rng(seed + 71)
+    xx = np.linspace(0.0, 1.0, w, dtype=np.float32)
+    # Fade grooves gently near torn/aged left & right margins.
+    margin_fade = np.clip(np.minimum(xx, 1.0 - xx) / 0.07, 0.0, 1.0)
+    skin_grain = 0.72 + 0.28 * gaussian_filter(rng.random(w).astype(np.float32), sigma=6.0)
+    profile = margin_fade * skin_grain
+    for y in lines:
+        if y < 2 or y + 2 >= h:
+            continue
+        # Upper edge: very soft shadow inside the scored groove (~alpha 16/255).
+        surf.albedo[y, :, :] *= (1.0 - 0.055 * profile)[:, None]
+        # Lower edge: faint pale highlight catching raking light (~alpha 12/255).
+        hi = (0.042 * profile)[:, None]
+        surf.albedo[y + 1, :, :] += hi * (1.0 - surf.albedo[y + 1, :, :])
+        # Subtle physical indentation in the heightfield (smooth, never ink-black).
+        surf.height[y, :] -= 0.0014 * profile
+        surf.height[y + 1, :] += 0.0005 * profile
+
+
 def _qumran_scroll(w: int, h: int, seed: int) -> Surface:
     surf = _parchment_body(w, h, seed, "qumran-scroll", aged=True)
-    # Very faint dry-point sirtut. No centre seam.
-    spacing = max(16, h // 14)
-    for y in range(spacing, h - 8, spacing):
-        surf.albedo[y : y + 1, :, :] *= 0.982
-        surf.height[y : y + 1, :] -= 0.002
+    _apply_blind_ruling(surf, seed)
     # Warm ochre-tan cave staining.
     surf.albedo[..., 0] = np.clip(surf.albedo[..., 0] * 1.04, 0, 1)
     surf.albedo[..., 2] = np.clip(surf.albedo[..., 2] * 0.92, 0, 1)

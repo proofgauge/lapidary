@@ -20,6 +20,7 @@ class Preset:
     technique: str = "auto"
     surface: str = "auto"
     notes: str = ""
+    period: str = ""
 
 
 @dataclass(frozen=True)
@@ -606,16 +607,17 @@ SCRIPTS: dict[str, ScriptInfo] = {
     ),
     "qumran-hebrew": ScriptInfo(
         id="qumran-hebrew",
-        name="Qumran Herodian Square Hebrew",
-        name_ja="クムラン・ヘロデ期方形ヘブライ文字",
+        name="Qumran Square Hebrew (Hasmonean / Herodian)",
+        name_ja="クムラン方形ヘブライ文字（ハスモン朝／ヘロデ朝）",
         kind="deciphered",
         unicode_block="U+05D0..U+05EA",
         default_technique="ink",
         default_surface="qumran-scroll",
         font_key="hebrew",
         description=(
-            "Unpointed Herodian book-hand of the Dead Sea Scrolls, hung from dry-point sirtut. "
-            "Tiberian niqqud and cantillation are medieval and are stripped unless requested."
+            "Unpointed Qumran Square Hebrew of the Dead Sea Scrolls, separating Hasmonean "
+            "(c. 150-30 BCE, e.g. 1QIsa^a) and formal Herodian (c. 30 BCE-70 CE, e.g. 1QM) hands, "
+            "hung from dry-point blind-ruled sirtut. Medieval niqqud are stripped unless requested."
         ),
         iso15924="Hebr",
         default_direction="rtl",
@@ -1428,16 +1430,50 @@ PRESETS: dict[str, Preset] = {
     "isaiah-scroll": Preset(
         id="isaiah-scroll",
         script="qumran-hebrew",
-        title="Great Isaiah Scroll opening",
+        title="Great Isaiah Scroll opening (Hasmonean)",
         text="חזון ישעיהו בן אמוץ\nאשר חזה על יהודה וירושלם",
         transliteration="ḥazon yeshaʿyahu ben amots / asher ḥazah ʿal yehudah virushalayim",
         gloss_en="The vision of Isaiah son of Amoz, which he saw concerning Judah and Jerusalem.",
         gloss_ja="アモツの子イザヤの幻。ユダとエルサレムについて彼が見たもの。",
-        source="1QIsa^a, Isaiah 1:1, Great Isaiah Scroll, Qumran, late 2nd century BCE. Unpointed Herodian hand.",
+        source="1QIsa^a, Isaiah 1:1, Great Isaiah Scroll, Qumran, late 2nd century BCE. Unpointed Hasmonean book-hand.",
         direction="rtl",
         technique="ink",
         surface="qumran-scroll",
-        notes="Niqqud and cantillation are absent, as on the Qumran manuscript.",
+        notes="Hasmonean hand (c. 150-30 BCE); niqqud and cantillation are absent, as on 1QIsa^a.",
+        period="hasmonean",
+    ),
+    "war-scroll": Preset(
+        id="war-scroll",
+        script="qumran-hebrew",
+        title="War Scroll opening (Herodian)",
+        text="מלחמת בני אור\nבבני חושך",
+        transliteration="milḥemet benei or / bi-vnei ḥoshekh",
+        gloss_en="The War of the Sons of Light against the Sons of Darkness.",
+        gloss_ja="光の子らと闇の子らの戦い。",
+        source="1QM, War Scroll, Qumran, late 1st century BCE to 1st century CE. Formal Herodian book-hand.",
+        direction="rtl",
+        technique="ink",
+        surface="qumran-scroll",
+        notes="Formal Herodian hand (c. 30 BCE-70 CE), distinct from the earlier Hasmonean hand of 1QIsa^a.",
+        period="herodian",
+    ),
+    "greek-uncial": Preset(
+        id="greek-uncial",
+        script="greek",
+        title="4th-century Biblical Uncial (Codex Sinaiticus)",
+        text="Ἐν ἀρχῇ ἦν ὁ λόγος\nκαὶ ὁ λόγος ἦν πρὸς τὸν θεόν",
+        transliteration="en archē ēn ho logos / kai ho logos ēn pros ton theon",
+        gloss_en="In the beginning was the Word, and the Word was with God.",
+        gloss_ja="初めに言があった。言は神と共にあった。",
+        source=(
+            "John 1:1 in 4th-century Greek Biblical Uncial (Codex Sinaiticus / Vaticanus): "
+            "unaccented majuscule, lunate sigma, scriptio continua."
+        ),
+        direction="ltr",
+        technique="ink",
+        surface="parchment",
+        notes="Polytonic accents, breathings, lowercase forms, and word spaces are stripped automatically.",
+        period="uncial-4c",
     ),
     "paleo-yhwh": Preset(
         id="paleo-yhwh",

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lapidary"
-version = "0.6.0"
+version = "0.7.0"
 description = "Museum-grade inscription of ancient and undeciphered scripts onto physical surfaces."
 readme = "README.md"
 license = { text = "MIT" }

@@ -1,4 +1,4 @@
-"""Period-accurate orthography: strip medieval pointing unless it is requested."""
+"""Period-accurate orthography: historical scripts, pointing, and 4th-c. Greek Biblical Uncial."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ MEDIAL_TO_FINAL = {v: k for k, v in FINALS_TO_MEDIAL.items()}
 HEBREW_LETTERS = set("אבגדהוזחטיכךלמםנןסעפףצץקרשת")
 
 DEFAULT_PERIOD = {
-    "qumran-hebrew": "qumran",
+    "qumran-hebrew": "hasmonean",
     "paleo-hebrew": "paleo",
     "syriac": "estrangela",
     "greek": "classical",
@@ -20,11 +20,18 @@ DEFAULT_PERIOD = {
     "old_italic": "archaic",
 }
 
+QUMRAN_PERIODS = {"hasmonean", "herodian", "qumran"}
 POINTED_PERIODS = {"masoretic", "pointed", "serto", "vocalized"}
+GREEK_UNCIAL_PERIODS = {"uncial-4c", "biblical-uncial", "uncial", "sinaiticus", "vaticanus"}
+GREEK_LUNATE_SIGMA = "Ϲ"  # Ϲ — authentic 4th-century Biblical Uncial lunate sigma
 
 
 def default_period(script: str) -> str:
     return DEFAULT_PERIOD.get(script, "classical")
+
+
+def is_greek_uncial_period(period: str | None) -> bool:
+    return (period or "").strip().lower() in GREEK_UNCIAL_PERIODS
 
 
 def is_hebrew_point(ch: str) -> bool:
@@ -74,6 +81,27 @@ def apply_scriptio_continua(text: str) -> str:
     return "".join(kept)
 
 
+def to_greek_biblical_uncial(text: str, scriptio_continua: bool = True) -> str:
+    """Convert Greek text to 4th-century Biblical Uncial (majuscule, unaccented, lunate sigma)."""
+    decomposed = unicodedata.normalize("NFD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    upper = stripped.upper()
+    # Replace modern sigma with authentic 4th-century lunate sigma (Ϲ, U+03F9).
+    upper = upper.replace("Σ", GREEK_LUNATE_SIGMA).replace("ς", GREEK_LUNATE_SIGMA)
+    if scriptio_continua:
+        return apply_scriptio_continua(upper)
+    # Still strip modern punctuation in uncial even if spaces were explicitly kept.
+    out = []
+    for ch in upper:
+        if ch == "\n" or ch.isspace():
+            out.append(ch)
+            continue
+        if unicodedata.category(ch).startswith("P"):
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
 def paleo_word_dividers(text: str) -> str:
     lines = []
     for line in text.splitlines():
@@ -106,6 +134,9 @@ def apply_orthography(
 
     if script == "syriac" and not pointed:
         text = strip_syriac_points(text)
+
+    if script == "greek" and period in GREEK_UNCIAL_PERIODS:
+        return to_greek_biblical_uncial(text, scriptio_continua=True)
 
     if scriptio_continua:
         text = apply_scriptio_continua(text)

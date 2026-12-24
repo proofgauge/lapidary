@@ -61,7 +61,7 @@ Bundled fonts are Noto faces under the SIL Open Font License 1.1. See `src/lapid
 | `old_permic` | Old Permic | parchment |
 | `tifinagh` | Tifinagh | sandstone |
 | `psalter_pahlavi` | Psalter Pahlavi | parchment |
-| `qumran-hebrew` | Qumran Herodian Square Hebrew (`hebrew`, `dss`) | Qumran scroll parchment |
+| `qumran-hebrew` | Qumran Square Hebrew — Hasmonean (`1QIsa^a`) & Herodian (`1QM`) (`hebrew`, `dss`) | Blind-ruled Qumran scroll parchment |
 | `paleo-hebrew` | Paleo-Hebrew vector letters (`old-hebrew`) | Qumran scroll parchment |
 | `syriac` | Syriac Estrangela | parchment |
 | `geez` | Ge'ez / Classical Ethiopic | parchment |
@@ -131,7 +131,9 @@ lapidary render --script latin --preset spqr --surface rubbing --out rubbing.png
 lapidary render --script latin --preset spqr --surface squeeze --out squeeze.png
 lapidary render --script phoenician --preset ahiram --direction rtl --out ahiram.png
 lapidary render --script qumran-hebrew --preset isaiah-scroll --out isaiah.png
-lapidary render --script hebrew --text "חֲזוֹן ישעיהו" --period qumran --out unpointed.png
+lapidary render --script hebrew --text "חֲזוֹן ישעיהו" --period hasmonean --out hasmonean.png
+lapidary render --script qumran-hebrew --preset war-scroll --period herodian --out herodian.png
+lapidary render --script greek --preset greek-uncial --period uncial-4c --out sinaiticus.png
 lapidary render --script qumran-hebrew --text "חֲזוֹן" --period masoretic --vocalization pointed --out pointed.png
 lapidary render --script paleo-hebrew --preset paleo-yhwh --surface dead-sea-parchment --out yhwh.png
 lapidary render --script latin --text "SENATVS (POPVLVS) Ạ [---]" --leiden --scale-bar-mm 120 --out plate.png

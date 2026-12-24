@@ -22,7 +22,7 @@ from lapidary.hebrew_hand import raster_qumran_hebrew
 from lapidary.inscribe import render_inscribed
 from lapidary.leiden import apply_lacunae, parse_leiden, raster_leiden
 from lapidary.materials import make_surface
-from lapidary.orthography import apply_orthography
+from lapidary.orthography import apply_orthography, default_period, is_greek_uncial_period
 from lapidary.perspective import load_rgb, parse_quad, warp_onto
 from lapidary.transliterate import needs_transliteration, transliterate
 from lapidary.vector_scripts import raster_oracle_bone, raster_paleo_hebrew
@@ -149,14 +149,23 @@ def _choose(request: RenderRequest):
     return info, preset, text, technique, surface, display
 
 
+def _resolve_period(request: RenderRequest, info, preset) -> str:
+    if request.period:
+        return request.period
+    if preset and getattr(preset, "period", ""):
+        return preset.period
+    return default_period(info.id)
+
+
 def _prepare_text(
     request: RenderRequest, info, preset, text: str
 ) -> tuple[str, str, str, list[dict[str, str]], object]:
     """Return render text, transliteration, leiden source, mapping, and optional edition."""
+    effective_period = _resolve_period(request, info, preset)
     text = apply_orthography(
         info.id,
         text,
-        period=request.period,
+        period=effective_period,
         vocalization=request.vocalization,
         scriptio_continua=request.scriptio_continua,
     )
@@ -220,7 +229,15 @@ def build_layout(request: RenderRequest, text: str, info, preset, direction: str
             direction="rtl" if direction == "rtl" else "ltr",
         )
     elif info.id == "qumran-hebrew":
-        glyph = raster_qumran_hebrew(text, request.width, request.height, preferred or "hebrew", seed=request.seed)
+        effective_period = _resolve_period(request, info, preset)
+        glyph = raster_qumran_hebrew(
+            text,
+            request.width,
+            request.height,
+            preferred or "hebrew_serif",
+            seed=request.seed,
+            period=effective_period,
+        )
     elif info.id == "paleo-hebrew":
         glyph = raster_paleo_hebrew(text, request.width, request.height)
     elif info.id == "oracle-bone":
@@ -270,7 +287,16 @@ def build_layout(request: RenderRequest, text: str, info, preset, direction: str
         )
     mask = glyph.mask
     already_thick = request.cartouche or layout in {"spiral", "cartouche"} or request.layout == "spiral"
-    if not already_thick and (info.font_key in {"egyptian", "phaistos"} or info.id in {"greek", "latin"}):
+    is_greek_uncial_ink = (
+        info.id == "greek"
+        and is_greek_uncial_period(_resolve_period(request, info, preset))
+        and (request.technique == "ink" or (preset is not None and preset.technique == "ink"))
+    )
+    if (
+        not already_thick
+        and not is_greek_uncial_ink
+        and (info.font_key in {"egyptian", "phaistos"} or info.id in {"greek", "latin"})
+    ):
         mask = embolden_mask(mask, radius=1)
     if info.id in {"old_persian", "geez"}:
         mask = embolden_mask(mask, radius=1)
@@ -388,7 +414,7 @@ def render_still(request: RenderRequest) -> RenderResult:
         gaps=gaps,
         glyph_boxes=list(glyph.glyph_boxes or []),
         align=glyph.align,
-        period=request.period or "",
+        period=_resolve_period(request, info, preset),
     )
 
 

@@ -588,9 +588,11 @@ def dss_v6_sheet(path: str | Path) -> Path:
     tile_w, tile_h = 480, 340
     cols = 4
     panels_spec = [
-        ("Qumran Isaiah on aged scroll", "qumran-hebrew", "isaiah-scroll", "qumran-scroll"),
+        ("Hasmonean 1QIsa^a (late 2nd c. BCE)", "qumran-hebrew", "isaiah-scroll", "qumran-scroll"),
+        ("Herodian 1QM War Scroll (1st c. BCE-CE)", "qumran-hebrew", "war-scroll", "qumran-scroll"),
         ("Paleo-Hebrew Tetragrammaton", "paleo-hebrew", "paleo-yhwh", "qumran-scroll"),
         ("Paleo-Leviticus fragment", "paleo-hebrew", "paleo-leviticus", "qumran-scroll"),
+        ("4th-c. Greek Biblical Uncial (Sinaiticus)", "greek", "greek-uncial", "parchment"),
         ("Imperial Aramaic on papyrus", "aramaic", "aramaic-peace", "papyrus"),
         ("Syriac Estrangela", "syriac", "syriac-abun", "parchment"),
         ("Phoenician Ahiram", "phoenician", "ahiram", "limestone"),
@@ -610,7 +612,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
         ("Meroitic qore", "meroitic", "meroitic-qore", "sandstone"),
         ("Cypriot basileus", "cypriot", "pasileuse", "limestone"),
         ("Tifinagh azul", "tifinagh", "tifinagh-azul", "sandstone"),
-        ("Upgraded parchment", "greek", "greek-ink", "parchment"),
+        ("Greek Uncial on blind-ruled scroll", "greek", "greek-uncial", "qumran-scroll"),
         ("Bronze plate", "latin", "spqr", "bronze"),
     ]
     rows = (len(panels_spec) + 1 + cols - 1) // cols
@@ -622,7 +624,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
     draw = ImageDraw.Draw(sheet)
     draw.text(
         (pad, 16),
-        "Lapidary v0.6 — Dead Sea Scrolls, upgraded skins, and ancient scripts",
+        "Lapidary v0.7 — Hasmonean/Herodian DSS, blind-ruled skins, and 4th-c. Greek Uncial",
         font=pil_font("serif", 26),
         fill=(28, 24, 20),
     )

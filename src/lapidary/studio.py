@@ -53,7 +53,19 @@ _PAGE = """<!DOCTYPE html>
     </select>
   </label>
   <label>Text / Leiden <textarea name="text" rows="5">חזון ישעיהו</textarea></label>
-  <label>Period <input name="period" value="qumran"/></label>
+  <label>Period <input name="period" list="periods" value="hasmonean"/>
+    <datalist id="periods">
+      <option value="hasmonean"></option>
+      <option value="herodian"></option>
+      <option value="qumran"></option>
+      <option value="masoretic"></option>
+      <option value="paleo"></option>
+      <option value="uncial-4c"></option>
+      <option value="biblical-uncial"></option>
+      <option value="classical"></option>
+      <option value="estrangela"></option>
+    </datalist>
+  </label>
   <label>Vocalization
     <select name="vocalization"><option value="none">none</option><option value="pointed">pointed</option></select>
   </label>

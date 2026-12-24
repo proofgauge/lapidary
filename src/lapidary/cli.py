@@ -60,7 +60,10 @@ def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--scale-bar", action="store_true", help="Draw a physical cm/mm scale bar")
     parser.add_argument("--scale-bar-mm", type=float, help="Publication scale bar; value is the plate width in mm")
     parser.add_argument("--epidoc", help="Write an EpiDoc TEI XML file")
-    parser.add_argument("--period", help="Historical period, e.g. qumran, paleo, masoretic, estrangela")
+    parser.add_argument(
+        "--period",
+        help="Historical period, e.g. hasmonean, herodian, qumran, paleo, masoretic, uncial-4c, biblical-uncial",
+    )
     parser.add_argument(
         "--vocalization",
         choices=["none", "pointed"],

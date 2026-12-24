@@ -19,7 +19,7 @@ def height_normals(height: np.ndarray, strength: float = 8.0) -> np.ndarray:
 def cavity_ao(height: np.ndarray, radius: float = 3.0) -> np.ndarray:
     blur = gaussian_filter(height, sigma=radius)
     cavity = np.clip(blur - height, 0, None)
-    peak = float(np.percentile(cavity, 99.5)) or 1.0
+    peak = max(float(np.percentile(cavity, 99.5)), 0.04)
     ao = 1.0 - 0.72 * np.clip(cavity / peak, 0, 1)
     return ao.astype(np.float32)
 

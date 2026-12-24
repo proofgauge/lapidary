@@ -55,6 +55,7 @@ FONT_FILES = {
     "tifinagh": "NotoSansTifinagh-Regular.ttf",
     "psalter_pahlavi": "NotoSansPsalterPahlavi-Regular.ttf",
     "hebrew": "NotoSansHebrew-Regular.ttf",
+    "hebrew_serif": "NotoSerifHebrew-Regular.ttf",
     "syriac": "NotoSansSyriac-Regular.ttf",
     "geez": "NotoSerifEthiopic-Regular.ttf",
     "serif": "NotoSerif-Regular.ttf",
