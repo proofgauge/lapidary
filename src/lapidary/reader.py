@@ -753,7 +753,7 @@ def script_templates(script_id: str) -> tuple[tuple[str, np.ndarray, float], ...
 
         for ch in script_charset(script_id):
             if info.id == "paleo-hebrew":
-                glyph = raster_paleo_hebrew(ch, 72, 72, margin=0.08)
+                glyph = raster_paleo_hebrew(ch, 96, 96, margin=0.08)
             else:
                 glyph = raster_oracle_bone(ch, 72, 72, margin=0.08)
             ink = glyph.mask > 0.18

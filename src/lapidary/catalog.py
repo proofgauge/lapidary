@@ -669,7 +669,7 @@ SCRIPTS: dict[str, ScriptInfo] = {
         kind="deciphered",
         unicode_block="unencoded; dedicated vector graphs",
         default_technique="carve",
-        default_surface="wood",
+        default_surface="bone",
         font_key="oracle",
         description=(
             "Shang oracle-bone graphs drawn as dedicated vectors. Columns run top to bottom and "
@@ -986,7 +986,7 @@ PRESETS: dict[str, Preset] = {
         id="darius-king",
         script="old_persian",
         title="I am Darius the king",
-        text="𐎠𐎭𐎶 𐏐 𐎭𐎠𐎼𐎹𐎺𐎢𐏁 𐏐 𐎧𐏁𐎠𐎹𐎰𐎡𐎹",
+        text="𐎠𐎭𐎶 𐏐 𐎭𐎠𐎼𐎹𐎺𐎢𐏁\n𐏐 𐎧𐏁𐎠𐎹𐎰𐎡𐎹",
         transliteration="adam Dārayavauš xšāyaθiya",
         gloss_en="I am Darius, the king.",
         gloss_ja="我はダレイオス、王である。",
@@ -1482,7 +1482,7 @@ PRESETS: dict[str, Preset] = {
         id="geez-besme",
         script="geez",
         title="In the name of the Father",
-        text="በስመ፡ አብ፡ ወወልድ፡ ወመንፈስ፡ ቅዱስ",
+        text="በስመ፡ አብ፡ ወወልድ\nወመንፈስ፡ ቅዱስ",
         transliteration="ba-sema ʾab wa-wald wa-manfas qeddus",
         gloss_en="In the name of the Father, and of the Son, and of the Holy Spirit.",
         gloss_ja="父と子と聖霊の名によって。",
@@ -1501,7 +1501,7 @@ PRESETS: dict[str, Preset] = {
         source="Typical Shang divinatory formula, drawn after published oracle-bone graph shapes.",
         direction="vertical",
         technique="carve",
-        surface="wood",
+        surface="bone",
         notes="Shang pronunciation is reconstructed separately; the reading here is a conventional identification.",
     ),
 }

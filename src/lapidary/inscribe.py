@@ -83,19 +83,19 @@ def apply_relief(
     return albedo.astype(np.float32), height.astype(np.float32)
 
 
-def apply_ink(surface: Surface, mask: np.ndarray, color: tuple[float, float, float] = (0.12, 0.08, 0.05)) -> np.ndarray:
+def apply_ink(surface: Surface, mask: np.ndarray, color: tuple[float, float, float] = (0.07, 0.05, 0.03)) -> np.ndarray:
     fiber = paper_fiber(surface)
-    bleed = gaussian_filter(mask, sigma=0.85)
+    bleed = gaussian_filter(mask, sigma=0.75)
     # Variable nib pressure and absorption into fibres.
-    pressure = 0.72 + 0.28 * gaussian_filter(mask, sigma=1.6)
-    absorb = np.clip(bleed * pressure * (0.70 + 0.30 * fiber), 0, 1)
+    pressure = 0.78 + 0.22 * gaussian_filter(mask, sigma=1.6)
+    absorb = np.clip(bleed * pressure * (0.82 + 0.18 * fiber), 0, 1)
     ink = np.zeros_like(surface.albedo)
     ink[..., 0] = color[0]
     ink[..., 1] = color[1]
     ink[..., 2] = color[2]
     # Multiply so the mark sits inside the sheet, not on top of it.
     paper = surface.albedo
-    stained = paper * (1.0 - 0.90 * absorb[..., None]) + ink * (0.10 * absorb[..., None])
+    stained = paper * (1.0 - 0.94 * absorb[..., None]) + ink * (0.12 * absorb[..., None])
     stained *= (0.92 + 0.08 * fiber)[..., None]
     return np.clip(stained, 0, 1).astype(np.float32)
 
@@ -114,10 +114,10 @@ def render_inscribed(
             albedo,
             height,
             light_azimuth_deg=light_azimuth_deg,
-            light_elevation_deg=max(light_elevation_deg, 40.0),
-            ambient=0.46,
-            specular=0.04,
-            normal_strength=4.0,
+            light_elevation_deg=max(light_elevation_deg, 42.0),
+            ambient=0.58,
+            specular=0.03,
+            normal_strength=1.6,
         )
         # Re-multiply a little fibre so lighting does not flatten the ink.
         fiber = paper_fiber(surface)
