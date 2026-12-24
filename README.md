@@ -195,6 +195,31 @@ lapidary export-3d --script egyptian --preset ankh-wedja-seneb --shape obelisk -
 
 Animate and video FPS choices: 4, 8, 12, 24, 30, 60. `--mode` for `animate` is `torch`, `reveal`, or `both`.
 
+### Text origin and exported metadata
+
+Without `--text`, a named `--preset` (or the script's default preset) supplies the
+inscription text and catalog title, transliteration, gloss, source, and notes.
+These are catalog attributions, not independently verified readings or facsimiles.
+Lapidary generates an illustration and may normalize, reconstruct, or stylize its text.
+If a phonetic conversion or decorative cipher is applied to preset text, its output
+has separate generated provenance rather than the original catalog attribution.
+
+With `--text` (even if identical to a preset's text), the inscription is user-supplied.
+A simultaneous `--preset` still supplies rendering defaults (including layout,
+direction, period, technique, and surface where not explicitly overridden), but the
+export must not attach the preset's historical title, reference or translation to the
+user's text. The user's actual historical source is unverified. An independently
+generated transliteration can still be returned where supported.
+
+The library records this distinction in `RenderResult.text_origin`
+(`catalog`, `catalog-derived` for converted preset input, `user-supplied`, or
+`procedural` for the built-in stele composite), `content_preset_id` (input preset,
+if any), `style_preset_id`, `title`, `source`, `source_notes` and `text_conversion`.
+The conversion label distinguishes phonetic conversion from non-historical ciphers.
+Use `source_description` for a human-readable provenance label. EpiDoc and
+SVG exports take provenance from the rendered result rather than a later request.
+This does not authenticate real-source readings or validate restoration claims.
+
 ## Library
 
 ```python
