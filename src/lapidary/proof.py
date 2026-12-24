@@ -410,9 +410,182 @@ def archaeology_sheet(path: str | Path) -> Path:
     return path
 
 
-def write_proofs(out_dir: str | Path, v2: bool = False, v3: bool = False) -> list[Path]:
+def _relight_preview(
+    albedo: np.ndarray, height: np.ndarray, azimuth: float = 0.9, elevation: float = 22.0
+) -> np.ndarray:
+    from lapidary.rti import normal_map
+
+    normals = normal_map(height) * 2.0 - 1.0
+    el = np.deg2rad(elevation)
+    light = np.array([np.cos(el) * np.cos(azimuth), np.cos(el) * np.sin(azimuth), np.sin(el)], dtype=np.float32)
+    ndotl = np.clip((normals * light).sum(axis=2), 0, 1)
+    half = light + np.array([0.0, 0.0, 1.0], dtype=np.float32)
+    half /= max(float(np.linalg.norm(half)), 1e-6)
+    spec = np.clip((normals * half).sum(axis=2), 0, 1) ** 28 * 0.45
+    lit = albedo * (0.18 + 0.82 * ndotl)[..., None] + spec[..., None]
+    return np.clip(lit, 0, 1).astype(np.float32)
+
+
+def _trace_preview(mask: np.ndarray) -> np.ndarray:
+    paper = np.ones((*mask.shape, 3), dtype=np.float32) * np.array([0.97, 0.95, 0.92], dtype=np.float32)
+    ink = np.clip(mask, 0, 1)
+    paper *= (1.0 - 0.9 * ink)[..., None]
+    return paper
+
+
+def pinnacle_v4_sheet(path: str | Path) -> Path:
+    """v4 proof: polychromy, analysis, new scripts, academic drawing, 3D, and RTI."""
+    from tempfile import TemporaryDirectory
+
+    from lapidary.analyze import analyze_photo
+    from lapidary.drawing import render_drawing
+    from lapidary.leiden import parse_leiden
+    from lapidary.perspective import save_rgb
+    from lapidary.preview3d import render_mesh_preview
+    from lapidary.shapes import cushion_tablet_mesh, obelisk_mesh
+
+    pad = 20
+    header = 62
+    tile_w, tile_h = 300, 220
+    cols = 4
+    rows = 6
+    sheet = Image.new(
+        "RGB",
+        (cols * tile_w + (cols + 1) * pad, header + rows * (tile_h + 42) + (rows + 1) * pad),
+        (236, 230, 220),
+    )
+    draw = ImageDraw.Draw(sheet)
+    draw.text(
+        (pad, 16),
+        "Lapidary v4 — museum and academic pinnacle edition",
+        font=pil_font("serif", 28),
+        fill=(28, 24, 20),
+    )
+    panels: list[tuple[str, np.ndarray]] = []
+
+    pigments = [
+        ("(a) Cinnabar in carved grooves", "cinnabar", 0.25, 0.0, 0.0, 0.0, 0.0),
+        ("(a) Egyptian blue with lichen", "egyptian-blue", 0.3, 0.0, 0.0, 0.55, 0.0),
+        ("(a) Gold leaf, worn raised stone", "gold-leaf", 0.55, 0.2, 0.25, 0.0, 0.0),
+        ("(a) Ochre, cracks, chips, runoff", "ochre", 0.4, 0.55, 0.5, 0.25, 0.6),
+    ]
+    for i, (caption, pigment, wear, cracks, chips, lichen, streaks) in enumerate(pigments):
+        result = render_still(
+            RenderRequest(
+                script="latin",
+                preset="spqr",
+                width=tile_w,
+                height=tile_h,
+                seed=20 + i,
+                light_azimuth=138,
+                light_elevation=18,
+                pigment=pigment,
+                pigment_wear=wear,
+                cracks=min(1.0, cracks + 0.15) if cracks else 0.0,
+                chips=min(1.0, chips + 0.15) if chips else 0.0,
+                lichen=min(1.0, lichen + 0.25) if lichen else 0.0,
+                water_streaks=min(1.0, streaks + 0.15) if streaks else 0.0,
+            )
+        )
+        panels.append((caption, result.rgb))
+
+    photo_src = render_still(
+        RenderRequest(script="greek", preset="gnothi-seauton", width=tile_w, height=tile_h, seed=8, light_azimuth=150)
+    )
+    degraded = np.clip(photo_src.rgb * 0.55 + 0.18, 0, 1)
+    noise = np.random.default_rng(4).normal(0, 0.04, degraded.shape).astype(np.float32)
+    degraded = np.clip(degraded + noise, 0, 1)
+    panels.append(("(b) Analyze: degraded inscription photo", degraded))
+    with TemporaryDirectory() as tmp:
+        src = Path(tmp) / "photo.png"
+        save_rgb(str(src), degraded)
+        meta = analyze_photo(src, width_mm=120.0)
+        enhanced = np.repeat(meta["enhanced"][..., None], 3, axis=2)
+        panels.append(("(b) Analyze: CLAHE and top-hat enhancement", enhanced))
+        panels.append(("(b) Analyze: epigraphic SVG tracing", _trace_preview(meta["mask"])))
+        boxed = enhanced.copy()
+        for box in meta["lines"]:
+            y0, y1 = box["y0"], max(box["y0"] + 1, box["y1"] - 1)
+            x0, x1 = box["x0"], max(box["x0"] + 1, box["x1"] - 1)
+            boxed[y0 : y0 + 2, x0:x1] = (0.72, 0.16, 0.12)
+            boxed[y1 - 1 : y1 + 1, x0:x1] = (0.72, 0.16, 0.12)
+            boxed[y0:y1, x0 : x0 + 2] = (0.72, 0.16, 0.12)
+            boxed[y0:y1, x1 - 1 : x1 + 1] = (0.72, 0.16, 0.12)
+        panels.append(("(b) Analyze: contrast and line boxes", boxed))
+
+    scripts = [
+        ("(c) Linear B palace syllabary", "linear_b", "potnia-athana"),
+        ("(c) Old Persian cuneiform", "old_persian", "darius-king"),
+        ("(c) Ashokan Brahmi", "brahmi", "devanampiya"),
+        ("(c) Kharoshthi of the northwest", "kharoshthi", "kharoshthi-ashoka"),
+        ("(c) Imperial Aramaic", "aramaic", "aramaic-peace"),
+        ("(c) Cypriot syllabary", "cypriot", "pasileuse"),
+        ("(c) Lycian tomb formula", "lycian", "lycian-ebe"),
+        ("(c) Avestan Ashem Vohu", "avestan", "avestan-ashem"),
+    ]
+    for i, (caption, script, preset) in enumerate(scripts):
+        result = render_still(
+            RenderRequest(script=script, preset=preset, width=tile_w, height=tile_h, seed=30 + i, light_azimuth=142)
+        )
+        panels.append((caption, result.rgb))
+
+    edition = parse_leiden("SPQR [REX]\n[[LEX]] <PAX> [---]")
+    drawing = render_still(
+        RenderRequest(
+            script="latin",
+            text=edition.source,
+            leiden=True,
+            surface="drawing",
+            width=tile_w,
+            height=tile_h,
+            seed=4,
+            width_mm=120,
+        )
+    )
+    panels.append(("(d) Academic drawing, hatching, Leiden+ lacunae", drawing.rgb))
+    plain_draw = render_drawing(drawing.mask, edition=edition, gaps=drawing.gaps, width_mm=120)
+    panels.append(("(d) Metric scale bar and editorial marks", plain_draw))
+
+    tablet = render_still(
+        RenderRequest(script="cuneiform", preset="lugal-dingir", width=280, height=200, seed=2)
+    )
+    obelisk_src = render_still(
+        RenderRequest(script="egyptian", preset="ankh-wedja-seneb", width=180, height=320, seed=5)
+    )
+    cushion = render_mesh_preview(
+        cushion_tablet_mesh(tablet.height, mesh_cols=64, mesh_rows=46), tile_w, tile_h, yaw_deg=32, pitch_deg=28
+    )
+    shaft_mesh = obelisk_mesh(obelisk_src.height, mesh_cols=16, mesh_rows=48)
+    upright = shaft_mesh.vertices.copy()
+    upright = np.stack([upright[:, 0], upright[:, 2], -upright[:, 1]], axis=1)
+    shaft_mesh = type(shaft_mesh)(vertices=upright, faces=shaft_mesh.faces)
+    shaft = render_mesh_preview(shaft_mesh, tile_w, tile_h, yaw_deg=28, pitch_deg=18)
+    panels.append(("(e) Cushion clay tablet mesh", cushion))
+    panels.append(("(e) Tapered four-sided obelisk", shaft))
+
+    rti = render_still(
+        RenderRequest(script="latin", preset="spqr", width=tile_w, height=tile_h, seed=6, pigment="cinnabar")
+    )
+    panels.append(("(f) RTI HTML viewer: lit relighting", _relight_preview(rti.rgb, rti.height, 0.4, 18)))
+    panels.append(("(f) RTI HTML viewer: raking opposite lamp", _relight_preview(rti.rgb, rti.height, 2.4, 14)))
+
+    for i, (caption, rgb) in enumerate(panels):
+        r, c = divmod(i, cols)
+        x = pad + c * (tile_w + pad)
+        y = header + pad + r * (tile_h + 42 + pad)
+        sheet.paste(_tile(rgb, tile_w, tile_h), (x, y))
+        _label(draw, (x, y + tile_h + 8), caption, 15)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(path)
+    return path
+
+
+def write_proofs(out_dir: str | Path, v2: bool = False, v3: bool = False, v4: bool = False) -> list[Path]:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if v4:
+        return [pinnacle_v4_sheet(out / "v4-pinnacle-sheet.png")]
     if v3:
         return [archaeology_sheet(out / "v3-archaeology-sheet.png")]
     if v2:

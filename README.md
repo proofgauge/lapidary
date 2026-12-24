@@ -38,10 +38,33 @@ Bundled fonts are Noto faces under the SIL Open Font License 1.1. See `src/lapid
 | `coptic` | Coptic | papyrus |
 | `old_turkic` | Old Turkic (Orkhon) | granite |
 | `anatolian` | Anatolian Hieroglyphs | basalt |
+| `kharoshthi` | Kharoshthi | sandstone, right to left |
+| `lycian` | Lycian | limestone |
+| `lydian` | Lydian | marble, right to left |
+| `carian` | Carian | limestone |
+| `old_south_arabian` | Old South Arabian | limestone |
+| `old_north_arabian` | Old North Arabian | sandstone |
+| `nabataean` | Nabataean | sandstone |
+| `palmyrene` | Palmyrene | limestone |
+| `hatran` | Hatran | limestone |
+| `meroitic` | Meroitic cursive | sandstone |
+| `glagolitic` | Glagolitic | parchment |
+| `old_hungarian` | Old Hungarian rovás | wood, right to left |
+| `avestan` | Avestan | parchment |
+| `pahlavi` | Inscriptional Pahlavi | limestone |
+| `parthian` | Inscriptional Parthian | limestone |
+| `samaritan` | Samaritan | parchment |
+| `elymaic` | Elymaic | limestone |
+| `manichaean` | Manichaean | parchment |
+| `old_sogdian` | Old Sogdian | parchment |
+| `sogdian` | Sogdian | parchment |
+| `old_permic` | Old Permic | parchment |
+| `tifinagh` | Tifinagh | sandstone |
+| `psalter_pahlavi` | Psalter Pahlavi | parchment |
 | `rongorongo` | Rongorongo vector signs (undeciphered) | wood |
 | `indus` | Indus-style vector signs (undeciphered) | steatite |
 
-Every Unicode preset is checked for missing glyphs. Brahmi is drawn as shaped text, so vowel signs join their consonants. Undeciphered scripts are labelled as undeciphered; Linear A `KU-RO` is glossed only as the conventional accounting term “total”.
+Every Unicode preset is checked for missing glyphs. Brahmi, Kharoshthi, and Samaritan are drawn as shaped text, so vowel signs join their consonants. Undeciphered scripts are labelled as undeciphered; Linear A `KU-RO` is glossed only as the conventional accounting term “total”.
 
 ## CLI
 
@@ -55,12 +78,24 @@ lapidary transliterate --script runic --text "LAPIDARY"
 lapidary transliterate --script egyptian --text "クレオパトラ" --json
 lapidary render --script egyptian --text "CLEOPATRA" --transliterate --cartouche --out cleopatra.png
 
-# Leiden lacunae, scale bar, and EpiDoc
-lapidary render --script latin --text "SENATVS [...] POPVLVSQVE" --leiden --scale-bar --width-mm 120 \
-  --epidoc spqr.xml --out lacuna.png
+# Leiden+ lacunae, scale bar, and EpiDoc
+lapidary render --script latin --text "SENATVS [POPVLVS]QVE [[ROMANVS]] <SPQR> {X} [---]" \
+  --leiden --scale-bar --width-mm 120 --epidoc spqr.xml --out lacuna.png
 
-# RTI: eight raking lights, normal map, 16-bit depth
+# RTI: eight raking lights, normal map, 16-bit depth, and a self-contained HTML viewer
 lapidary rti --script greek --preset gnothi-seauton --out-dir rti/
+lapidary rti --script latin --preset spqr --html rti-viewer.html
+
+# Photo analysis: enhancement, vector tracing, and JSON metadata
+lapidary analyze --in inscription.jpg --out-enhanced enhanced.png --out-svg tracing.svg --out-json tracing.json
+
+# Polychromy and physical weathering
+lapidary render --script latin --preset spqr --pigment cinnabar --pigment-wear 0.35 \
+  --cracks 0.3 --chips 0.25 --lichen 0.2 --water-streaks 0.4 --out painted.png
+
+# Academic epigraphic drawing
+lapidary drawing --script latin --text "SENATVS [---] POPVLVSQVE" --leiden --svg drawing.svg --out drawing.png
+lapidary render --script latin --preset spqr --surface drawing --out drawing.png
 
 # Museum rubbing, wet-paper squeeze, and reading direction
 lapidary render --script latin --preset spqr --surface rubbing --out rubbing.png
@@ -106,6 +141,15 @@ lapidary export-stl --script phaistos --preset phaistos-side-a --shape disc \
   --export-stl disc.stl --diameter-mm 90 --thickness-mm 7
 lapidary export-stl --script cuneiform --preset shulgi-bagara --shape cylinder-seal \
   --export-stl seal.stl --radius-mm 12 --length-mm 28
+lapidary export-stl --script cuneiform --preset shulgi-bagara --shape cushion-tablet \
+  --export-stl cushion.stl
+lapidary export-stl --script egyptian --preset ankh-wedja-seneb --shape obelisk \
+  --export-stl obelisk.stl --height-mm 140
+
+# PBR binary glTF for Blender, Three.js, and Quick Look
+lapidary export-3d --script cuneiform --preset shulgi-bagara --shape cushion-tablet \
+  --pigment ochre --glb tablet.glb
+lapidary export-3d --script egyptian --preset ankh-wedja-seneb --shape obelisk --glb obelisk.glb
 ```
 
 `--mode raised` lifts the signs instead of cutting them in. `--bevel-mm` chamfers a plaque rim. `--hanging-hole` opens a through-hole near the top of a plaque. Meshes are closed solids intended for Bambu Studio, PrusaSlicer, or Cura.
@@ -126,6 +170,7 @@ print(result.transliteration, result.gloss_en, result.gloss_ja)
 ```bash
 lapidary proof --out-dir proofs --v2
 lapidary proof --out-dir proofs --v3
+lapidary proof --out-dir proofs --v4
 
 ruff check src tests
 pytest

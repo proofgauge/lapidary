@@ -23,6 +23,7 @@ from lapidary.leiden import apply_lacunae, parse_leiden, raster_leiden
 from lapidary.materials import make_surface
 from lapidary.perspective import load_rgb, parse_quad, warp_onto
 from lapidary.transliterate import needs_transliteration, transliterate
+from lapidary.weathering import PIGMENTS, apply_pigment, apply_weathering
 
 TECHNIQUES = {"carve", "impress", "stamp", "ink"}
 SURFACES = {
@@ -41,7 +42,7 @@ SURFACES = {
     "granodiorite",
     "basalt",
 }
-DISPLAY_SURFACES = {"rubbing", "squeeze"}
+DISPLAY_SURFACES = {"rubbing", "squeeze", "drawing"}
 DIRECTIONS = {"ltr", "rtl", "vertical", "boustrophedon"}
 
 
@@ -69,6 +70,12 @@ class RenderRequest:
     direction: str | None = None
     scale_bar: bool = False
     width_mm: float = 120.0
+    pigment: str = "none"
+    pigment_wear: float = 0.35
+    cracks: float = 0.0
+    chips: float = 0.0
+    lichen: float = 0.0
+    water_streaks: float = 0.0
 
 
 @dataclass
@@ -87,10 +94,11 @@ class RenderResult:
     direction: str = "ltr"
     display: str = ""
     mapping: list[dict[str, str]] = field(default_factory=list)
+    gaps: list[tuple[int, int, int, int]] = field(default_factory=list)
 
 
 def _looks_like_leiden(text: str) -> bool:
-    return any(token in text for token in ("[", "]", "...", "…", "⟨", "⟩", "{", "}"))
+    return any(token in text for token in ("[", "]", "...", "…", "⟨", "⟩", "<", ">", "{", "}"))
 
 
 def resolve_direction(request: RenderRequest, info, preset) -> str:
@@ -118,6 +126,8 @@ def _choose(request: RenderRequest):
         raise ValueError(f"Unknown technique {technique!r}")
     if surface not in SURFACES:
         raise ValueError(f"Unknown surface {surface!r}")
+    if request.pigment not in PIGMENTS:
+        raise ValueError(f"Unknown pigment {request.pigment!r}")
     return info, preset, text, technique, surface, display
 
 
@@ -286,11 +296,33 @@ def render_still(request: RenderRequest) -> RenderResult:
     )
     if gaps:
         rgb, height = apply_lacunae(rgb, height, gaps, seed=request.seed, clay=surface.kind == "clay")
-    if display == "rubbing":
-        rgb = render_rubbing(height, seed=request.seed)
-    elif display == "squeeze":
-        rgb = render_squeeze(height, seed=request.seed)
-    if request.scale_bar:
+    if display == "drawing":
+        from lapidary.drawing import render_drawing
+
+        rgb = render_drawing(mask, edition=edition, gaps=gaps, width_mm=request.width_mm)
+    else:
+        rgb = apply_pigment(
+            rgb,
+            height,
+            mask,
+            pigment=request.pigment,
+            wear=request.pigment_wear,
+            seed=request.seed,
+        )
+        rgb, height = apply_weathering(
+            rgb,
+            height,
+            cracks_amt=request.cracks,
+            chips_amt=request.chips,
+            lichen_amt=request.lichen,
+            streaks_amt=request.water_streaks,
+            seed=request.seed,
+        )
+        if display == "rubbing":
+            rgb = render_rubbing(height, seed=request.seed)
+        elif display == "squeeze":
+            rgb = render_squeeze(height, seed=request.seed)
+    if request.scale_bar and display != "drawing":
         rgb = draw_scale_bar(rgb, request.width_mm)
     if request.background and request.quad:
         background = load_rgb(request.background)
@@ -316,6 +348,7 @@ def render_still(request: RenderRequest) -> RenderResult:
         direction=direction,
         display=display,
         mapping=mapping,
+        gaps=gaps,
     )
 
 

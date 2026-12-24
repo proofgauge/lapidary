@@ -5,25 +5,35 @@ from __future__ import annotations
 import argparse
 import sys
 
+from lapidary.analyze import analyze_photo
 from lapidary.catalog import get_preset, list_presets, list_scripts
+from lapidary.drawing import drawing_svg, write_drawing_svg
 from lapidary.epidoc import write_epidoc
 from lapidary.fonts import FONT_FILES, font_path, looks_like_tofu, missing_glyphs
+from lapidary.glb import write_glb
+from lapidary.leiden import parse_leiden
 from lapidary.mesh import is_watertight, write_obj, write_stl
 from lapidary.perspective import save_rgb
 from lapidary.pipeline import RenderRequest, render_still
 from lapidary.printexport import save_print_png, write_svg
 from lapidary.proof import write_proofs
 from lapidary.rti import write_rti
+from lapidary.rti_html import write_rti_html
 from lapidary.shapes import build_shape
 from lapidary.transliterate import transliterate
 from lapidary.video import ALLOWED_FPS, render_video
+
+SHAPES = ["plaque", "disc", "phaistos-disc", "cylinder-seal", "cushion-tablet", "obelisk"]
 
 
 def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--script", required=True, help="Script id, e.g. egyptian, cuneiform, linear_a")
     parser.add_argument("--preset", help="Scholarly preset id")
     parser.add_argument("--text", help="Override inscription text")
-    parser.add_argument("--surface", help="sandstone, clay, parchment, notebook, granodiorite, ...")
+    parser.add_argument(
+        "--surface",
+        help="sandstone, clay, parchment, notebook, granodiorite, rubbing, squeeze, drawing, ...",
+    )
     parser.add_argument("--technique", choices=["carve", "impress", "stamp", "ink"])
     parser.add_argument("--width", type=int, default=960)
     parser.add_argument("--height", type=int, default=720)
@@ -46,6 +56,17 @@ def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--direction", choices=["ltr", "rtl", "vertical", "boustrophedon"])
     parser.add_argument("--scale-bar", action="store_true", help="Draw a physical cm/mm scale bar")
     parser.add_argument("--epidoc", help="Write an EpiDoc TEI XML file")
+    parser.add_argument(
+        "--pigment",
+        choices=["none", "cinnabar", "egyptian-blue", "gold-leaf", "ochre"],
+        default="none",
+        help="Polychromy settled in the deepest carved grooves",
+    )
+    parser.add_argument("--pigment-wear", type=float, default=0.35, help="0 keeps pigment, 1 wears it off raised stone")
+    parser.add_argument("--cracks", type=float, default=0.0, help="Physical crack amount, 0.0..1.0")
+    parser.add_argument("--chips", type=float, default=0.0, help="Chipped edges and corners, 0.0..1.0")
+    parser.add_argument("--lichen", type=float, default=0.0, help="Organic stone lichen patches, 0.0..1.0")
+    parser.add_argument("--water-streaks", type=float, default=0.0, help="Vertical mineral rain runoff, 0.0..1.0")
 
 
 def _request_from_args(args: argparse.Namespace) -> RenderRequest:
@@ -72,6 +93,12 @@ def _request_from_args(args: argparse.Namespace) -> RenderRequest:
         direction=args.direction,
         scale_bar=args.scale_bar,
         width_mm=getattr(args, "width_mm", 120.0),
+        pigment=getattr(args, "pigment", "none"),
+        pigment_wear=getattr(args, "pigment_wear", 0.35),
+        cracks=getattr(args, "cracks", 0.0),
+        chips=getattr(args, "chips", 0.0),
+        lichen=getattr(args, "lichen", 0.0),
+        water_streaks=getattr(args, "water_streaks", 0.0),
     )
 
 
@@ -123,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_render_flags(export_stl)
     export_stl.add_argument("--export-stl", dest="stl_path", help="Output STL path")
     export_stl.add_argument("--obj", help="Optional OBJ path")
-    export_stl.add_argument("--shape", choices=["plaque", "disc", "cylinder-seal"], default="plaque")
+    export_stl.add_argument("--shape", choices=SHAPES, default="plaque")
     export_stl.add_argument("--width-mm", type=float, default=120.0)
     export_stl.add_argument("--height-mm", type=float, default=90.0)
     export_stl.add_argument("--thickness-mm", type=float, default=8.0)
@@ -148,6 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     proof.add_argument("--out-dir", required=True)
     proof.add_argument("--v2", action="store_true", help="Write the v2 pinnacle proof sheets")
     proof.add_argument("--v3", action="store_true", help="Write the v3 archaeology proof sheet")
+    proof.add_argument("--v4", action="store_true", help="Write the v4 museum and academic proof sheet")
 
     translit = sub.add_parser("transliterate", help="Transliterate English, Romaji, or kana into a script")
     translit.add_argument("--script", required=True)
@@ -157,14 +185,46 @@ def build_parser() -> argparse.ArgumentParser:
 
     rti = sub.add_parser("rti", help="Write an 8-azimuth RTI sheet, normal map, and 16-bit depth")
     _add_render_flags(rti)
-    rti.add_argument("--out-dir", required=True)
+    rti.add_argument("--out-dir", help="Directory for the RTI sheet, normals, and depth")
+    rti.add_argument("--html", help="Self-contained interactive RTI viewer HTML")
+
+    analyze = sub.add_parser("analyze", help="Enhance an inscription photo and trace epigraphic lines")
+    analyze.add_argument("--in", dest="source", required=True, help="Input inscription photo")
+    analyze.add_argument("--out-enhanced", help="Enhanced legibility image")
+    analyze.add_argument("--out-svg", help="Vector epigraphic tracing SVG")
+    analyze.add_argument("--out-json", help="Structured JSON metadata")
+    analyze.add_argument("--width-mm", type=float, default=120.0)
+    analyze.add_argument("--no-scale-bar", action="store_true")
+
+    drawing = sub.add_parser("drawing", help="Write a publication-ready academic epigraphic drawing")
+    _add_render_flags(drawing)
+    drawing.add_argument("--out", help="PNG preview of the drawing")
+    drawing.add_argument("--svg", required=True, help="Academic line-art SVG")
+    drawing.add_argument("--width-mm", type=float, default=120.0)
+
+    export_3d = sub.add_parser("export-3d", help="Write a PBR binary glTF museum mesh")
+    _add_render_flags(export_3d)
+    export_3d.add_argument("--glb", required=True, help="Output .glb path")
+    export_3d.add_argument("--shape", choices=SHAPES, default="plaque")
+    export_3d.add_argument("--width-mm", type=float, default=120.0)
+    export_3d.add_argument("--height-mm", type=float, default=90.0)
+    export_3d.add_argument("--thickness-mm", type=float, default=8.0)
+    export_3d.add_argument("--depth-mm", type=float, default=1.6)
+    export_3d.add_argument("--bevel-mm", type=float, default=1.2)
+    export_3d.add_argument("--diameter-mm", type=float, default=90.0)
+    export_3d.add_argument("--radius-mm", type=float, default=12.0)
+    export_3d.add_argument("--length-mm", type=float, default=28.0)
+    export_3d.add_argument("--hanging-hole", action="store_true")
+    export_3d.add_argument("--mode", choices=["engrave", "raised"], default="engrave")
+    export_3d.add_argument("--mesh-cols", type=int, default=96)
+    export_3d.add_argument("--mesh-rows", type=int, default=72)
 
     return parser
 
 
 def cmd_list_scripts() -> int:
     for script in list_scripts():
-        print(f"{script.id:12} {script.kind:12} {script.name}  [{script.unicode_block}]")
+        print(f"{script.id:20} {script.kind:12} {script.name}  [{script.unicode_block}]")
     return 0
 
 
@@ -232,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "fonts-check":
             return cmd_fonts_check(args.script)
         if args.command == "proof":
-            paths = write_proofs(args.out_dir, v2=args.v2, v3=args.v3)
+            paths = write_proofs(args.out_dir, v2=args.v2, v3=args.v3, v4=args.v4)
             for path in paths:
                 print(path)
             return 0
@@ -241,9 +301,70 @@ def main(argv: list[str] | None = None) -> int:
             print(result.to_json() if args.json else result.table())
             return 0
         if args.command == "rti":
-            paths = write_rti(_request_from_args(args), args.out_dir, elevation=args.elevation)
-            for path in paths:
-                print(path)
+            if not args.out_dir and not args.html:
+                parser.error("rti needs --out-dir and/or --html")
+            req = _request_from_args(args)
+            if args.out_dir:
+                paths = write_rti(req, args.out_dir, elevation=args.elevation)
+                for path in paths:
+                    print(path)
+            if args.html:
+                print(write_rti_html(req, args.html))
+            return 0
+        if args.command == "analyze":
+            if not args.out_enhanced and not args.out_svg and not args.out_json:
+                parser.error("analyze needs --out-enhanced, --out-svg, and/or --out-json")
+            meta = analyze_photo(
+                args.source,
+                out_enhanced=args.out_enhanced,
+                out_svg=args.out_svg,
+                out_json=args.out_json,
+                width_mm=args.width_mm,
+                scale_bar=not args.no_scale_bar,
+            )
+            print(f"lines={meta['line_count']} contrast={meta['contrast_score']:.4f}")
+            for path in (args.out_enhanced, args.out_svg, args.out_json):
+                if path:
+                    print(path)
+            return 0
+        if args.command == "drawing":
+            req = _request_from_args(args)
+            req.surface = "drawing"
+            req.width_mm = args.width_mm
+            result = render_still(req)
+            edition = parse_leiden(result.leiden) if result.leiden else None
+            write_drawing_svg(
+                args.svg,
+                drawing_svg(result.mask, edition=edition, gaps=result.gaps, width_mm=args.width_mm),
+            )
+            print(args.svg)
+            if args.out:
+                save_rgb(args.out, result.rgb)
+                print(args.out)
+            if args.epidoc:
+                write_epidoc(args.epidoc, result, req, width_mm=args.width_mm)
+                print(args.epidoc)
+            return 0
+        if args.command == "export-3d":
+            result = render_still(_request_from_args(args))
+            kwargs = {
+                "width_mm": args.width_mm,
+                "height_mm": args.height_mm,
+                "thickness_mm": args.thickness_mm,
+                "depth_mm": args.depth_mm,
+                "mode": args.mode,
+                "bevel_mm": args.bevel_mm,
+                "mesh_cols": args.mesh_cols,
+                "mesh_rows": args.mesh_rows,
+                "hanging_hole": args.hanging_hole,
+                "diameter_mm": args.diameter_mm,
+                "radius_mm": args.radius_mm,
+                "length_mm": args.length_mm,
+            }
+            mesh = build_shape(args.shape, result.height, **kwargs)
+            if not is_watertight(mesh):
+                raise RuntimeError("Generated mesh is not watertight")
+            print(write_glb(args.glb, mesh, result.rgb, result.height))
             return 0
         if args.command == "stele":
             result = render_still(

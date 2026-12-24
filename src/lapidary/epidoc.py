@@ -6,11 +6,35 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from lapidary.catalog import get_script
+from lapidary.leiden import parse_leiden
 from lapidary.pipeline import RenderRequest, RenderResult
 
 
 def _text(value: str) -> str:
     return escape(value or "", {"'": "&apos;", '"': "&quot;"})
+
+
+def leiden_to_epidoc(text: str) -> str:
+    """Convert Leiden+ markup into EpiDoc inline elements."""
+    edition = parse_leiden(text)
+    parts: list[str] = []
+    for seg in edition.segments:
+        body = _text(seg.text)
+        if seg.kind == "lost":
+            parts.append('<gap reason="lost" extent="unknown" unit="character"/>')
+        elif seg.kind == "supplied":
+            parts.append(f"<supplied>{body}</supplied>")
+        elif seg.kind == "erased":
+            parts.append(f'<del rend="erasure">{body}</del>')
+        elif seg.kind == "corrected":
+            parts.append(f"<corr>{body}</corr>")
+        elif seg.kind == "superfluous":
+            parts.append(f"<surplus>{body}</surplus>")
+        elif seg.kind == "restored":
+            parts.append(f'<supplied reason="lost">{body}</supplied>')
+        else:
+            parts.append(body)
+    return "".join(parts)
 
 
 def epidoc_xml(
@@ -30,6 +54,7 @@ def epidoc_xml(
         title = preset.title
         source = preset.source
     leiden = result.leiden or result.text
+    edition_xml = leiden_to_epidoc(leiden) if leiden else _text(result.text)
     direction = result.direction or "ltr"
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <TEI xmlns="http://www.tei-c.org/ns/1.0">
@@ -52,7 +77,7 @@ def epidoc_xml(
     </profileDesc>
     <encodingDesc>
       <editorialDecl>
-        <p>Leiden Conventions. Lost passages are marked [...]. Direction: {_text(direction)}.</p>
+        <p>Leiden+ conventions encoded as EpiDoc. Direction: {_text(direction)}.</p>
       </editorialDecl>
     </encodingDesc>
   </teiHeader>
@@ -65,7 +90,7 @@ def epidoc_xml(
   <text>
     <body>
       <div type="edition" xml:space="preserve">
-        <ab>{_text(leiden)}</ab>
+        <ab>{edition_xml}</ab>
       </div>
       <div type="transliteration">
         <p>{_text(result.transliteration)}</p>

@@ -1,4 +1,4 @@
-"""Watertight plaque, disc, and cylinder-seal meshes."""
+"""Watertight plaque, disc, cylinder-seal, cushion-tablet, and obelisk meshes."""
 
 from __future__ import annotations
 
@@ -500,6 +500,137 @@ def cylinder_seal_mesh(
     return Mesh(vertices=np.asarray(vertices, dtype=np.float64), faces=np.asarray(faces, dtype=np.int32))
 
 
+def cushion_tablet_mesh(
+    height: np.ndarray,
+    width_mm: float = 110.0,
+    height_mm: float = 78.0,
+    thickness_mm: float = 18.0,
+    depth_mm: float = 1.1,
+    mode: str = "impress",
+    mesh_cols: int = 96,
+    mesh_rows: int = 68,
+) -> Mesh:
+    """Pillowed Mesopotamian clay tablet, convex on both faces."""
+    relief = _relief_field(height, "engrave" if mode != "raised" else "raised", depth_mm)
+    cols = max(12, mesh_cols)
+    rows = max(10, mesh_rows)
+    field = zoom(relief, (rows / relief.shape[0], cols / relief.shape[1]), order=1)[:rows, :cols]
+    xs = np.linspace(-width_mm / 2, width_mm / 2, cols)
+    ys = np.linspace(height_mm / 2, -height_mm / 2, rows)
+    top = []
+    bottom = []
+    for r in range(rows):
+        v = ys[r] / (height_mm / 2)
+        for c in range(cols):
+            u = xs[c] / (width_mm / 2)
+            pillow = max(0.0, 1.0 - 0.72 * u * u - 0.85 * v * v) ** 0.7
+            z_top = thickness_mm * 0.55 + thickness_mm * 0.45 * pillow + float(field[r, c]) * (0.35 + 0.65 * pillow)
+            z_bot = thickness_mm * 0.45 * (1.0 - pillow)
+            top.append((float(xs[c]), float(ys[r]), float(z_top)))
+            bottom.append((float(xs[c]), float(ys[r]), float(z_bot)))
+    vertices = np.asarray(top + bottom, dtype=np.float64)
+    n = rows * cols
+
+    def tid(r: int, c: int) -> int:
+        return r * cols + c
+
+    def bid(r: int, c: int) -> int:
+        return n + r * cols + c
+
+    faces: list[tuple[int, int, int]] = []
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            a, b = tid(r, c), tid(r, c + 1)
+            d, e = tid(r + 1, c), tid(r + 1, c + 1)
+            faces.append((a, d, b))
+            faces.append((b, d, e))
+            ba, bb = bid(r, c), bid(r, c + 1)
+            bd, be = bid(r + 1, c), bid(r + 1, c + 1)
+            faces.append((ba, bb, bd))
+            faces.append((bb, be, bd))
+
+    def wall(t0: int, t1: int, b0: int, b1: int) -> None:
+        faces.append((t0, t1, b1))
+        faces.append((t0, b1, b0))
+
+    for c in range(cols - 1):
+        wall(tid(0, c), tid(0, c + 1), bid(0, c), bid(0, c + 1))
+        wall(tid(rows - 1, c + 1), tid(rows - 1, c), bid(rows - 1, c + 1), bid(rows - 1, c))
+    for r in range(rows - 1):
+        wall(tid(r + 1, 0), tid(r, 0), bid(r + 1, 0), bid(r, 0))
+        wall(tid(r, cols - 1), tid(r + 1, cols - 1), bid(r, cols - 1), bid(r + 1, cols - 1))
+    return Mesh(vertices=vertices, faces=np.asarray(faces, dtype=np.int32))
+
+
+def obelisk_mesh(
+    height: np.ndarray,
+    width_mm: float = 28.0,
+    height_mm: float = 140.0,
+    depth_mm: float = 0.7,
+    mode: str = "engrave",
+    mesh_cols: int = 28,
+    mesh_rows: int = 90,
+) -> Mesh:
+    """Tapered four-sided monument shaft with a pyramidion and a carved front face."""
+    relief = _relief_field(height, mode if mode in {"engrave", "raised"} else "engrave", depth_mm)
+    cols = max(6, mesh_cols)
+    rows = max(12, mesh_rows)
+    field = zoom(relief, (rows / relief.shape[0], cols / relief.shape[1]), order=1)[:rows, :cols]
+    shaft = height_mm * 0.86
+    apex_z = height_mm
+    # Perimeter without duplicating corners: front, right, back, left.
+    ring_n = 4 * (cols - 1)
+    vertices: list[tuple[float, float, float]] = []
+
+    def half_at(t: float) -> float:
+        return (width_mm / 2.0) * (1.0 - 0.30 * t)
+
+    for r in range(rows):
+        t = r / (rows - 1)
+        half = half_at(t)
+        z = shaft * t
+        # Front, left to right, carved.
+        for c in range(cols - 1):
+            x = -half + (2 * half) * c / (cols - 1)
+            y = half + float(field[rows - 1 - r, c])
+            vertices.append((float(x), float(y), float(z)))
+        # Right, front to back.
+        for c in range(cols - 1):
+            y = half - (2 * half) * c / (cols - 1)
+            vertices.append((float(half), float(y), float(z)))
+        # Back, right to left.
+        for c in range(cols - 1):
+            x = half - (2 * half) * c / (cols - 1)
+            vertices.append((float(x), float(-half), float(z)))
+        # Left, back to front.
+        for c in range(cols - 1):
+            y = -half + (2 * half) * c / (cols - 1)
+            vertices.append((float(-half), float(y), float(z)))
+
+    def vid(r: int, i: int) -> int:
+        return r * ring_n + (i % ring_n)
+
+    faces: list[tuple[int, int, int]] = []
+    for r in range(rows - 1):
+        for i in range(ring_n):
+            a, b = vid(r, i), vid(r, i + 1)
+            c, d = vid(r + 1, i), vid(r + 1, i + 1)
+            faces.append((a, b, c))
+            faces.append((b, d, c))
+
+    bottom = len(vertices)
+    vertices.append((0.0, 0.0, 0.0))
+    for i in range(ring_n):
+        faces.append((bottom, vid(0, i + 1), vid(0, i)))
+
+    apex = len(vertices)
+    vertices.append((0.0, 0.0, apex_z))
+    top = rows - 1
+    for i in range(ring_n):
+        faces.append((apex, vid(top, i), vid(top, i + 1)))
+    return Mesh(vertices=np.asarray(vertices, dtype=np.float64), faces=np.asarray(faces, dtype=np.int32))
+
+
 def build_shape(
     shape: str,
     height: np.ndarray,
@@ -519,7 +650,7 @@ def build_shape(
             "hole_radius_mm",
         }
         return plaque_mesh(height, **{k: v for k, v in kwargs.items() if k in allowed})
-    if shape == "disc":
+    if shape in {"disc", "phaistos-disc"}:
         allowed = {
             "diameter_mm",
             "thickness_mm",
@@ -532,4 +663,10 @@ def build_shape(
     if shape == "cylinder-seal":
         allowed = {"radius_mm", "length_mm", "depth_mm", "mode", "segments", "rows"}
         return cylinder_seal_mesh(height, **{k: v for k, v in kwargs.items() if k in allowed})
-    raise ValueError("shape must be plaque, disc, or cylinder-seal")
+    if shape == "cushion-tablet":
+        allowed = {"width_mm", "height_mm", "thickness_mm", "depth_mm", "mode", "mesh_cols", "mesh_rows"}
+        return cushion_tablet_mesh(height, **{k: v for k, v in kwargs.items() if k in allowed})
+    if shape == "obelisk":
+        allowed = {"width_mm", "height_mm", "depth_mm", "mode", "mesh_cols", "mesh_rows"}
+        return obelisk_mesh(height, **{k: v for k, v in kwargs.items() if k in allowed})
+    raise ValueError("shape must be plaque, disc, phaistos-disc, cylinder-seal, cushion-tablet, or obelisk")

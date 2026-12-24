@@ -149,6 +149,29 @@ def _contains_script_glyphs(script: str, text: str) -> bool:
         "coptic": (0x2C80, 0x2CFF),
         "old_turkic": (0x10C00, 0x10C4F),
         "anatolian": (0x14400, 0x1467F),
+        "kharoshthi": (0x10A00, 0x10A5F),
+        "lycian": (0x10280, 0x1029F),
+        "lydian": (0x10920, 0x1093F),
+        "carian": (0x102A0, 0x102DF),
+        "old_south_arabian": (0x10A60, 0x10A7F),
+        "old_north_arabian": (0x10A80, 0x10A9F),
+        "nabataean": (0x10880, 0x108AF),
+        "palmyrene": (0x10860, 0x1087F),
+        "hatran": (0x108E0, 0x108FF),
+        "meroitic": (0x10980, 0x109FF),
+        "glagolitic": (0x2C00, 0x2C5F),
+        "old_hungarian": (0x10C80, 0x10CFF),
+        "avestan": (0x10B00, 0x10B3F),
+        "pahlavi": (0x10B60, 0x10B7F),
+        "parthian": (0x10B40, 0x10B5F),
+        "samaritan": (0x0800, 0x083F),
+        "elymaic": (0x10FE0, 0x10FFF),
+        "manichaean": (0x10AC0, 0x10AFF),
+        "old_sogdian": (0x10F00, 0x10F2F),
+        "sogdian": (0x10F30, 0x10F6F),
+        "old_permic": (0x10350, 0x1037F),
+        "tifinagh": (0x2D30, 0x2D7F),
+        "psalter_pahlavi": (0x10B80, 0x10BAF),
     }
     lo, hi = ranges.get(script, (0, 0))
     letters = [ch for ch in text if not ch.isspace()]
@@ -550,6 +573,196 @@ def _anatolian(text: str) -> tuple[str, list[Mapping]]:
     )
 
 
+def _kharoshthi(text: str) -> tuple[str, list[Mapping]]:
+    cons = {
+        "kh": "𐨑", "gh": "𐨓", "ch": "𐨖", "th": "𐨠", "dh": "𐨢", "ph": "𐨥", "bh": "𐨧", "sh": "𐨭",
+        "k": "𐨐", "g": "𐨒", "c": "𐨕", "j": "𐨗", "t": "𐨟", "d": "𐨡", "n": "𐨣",
+        "p": "𐨤", "b": "𐨦", "m": "𐨨", "y": "𐨩", "r": "𐨪", "l": "𐨫", "v": "𐨬", "w": "𐨬",
+        "s": "𐨯", "h": "𐨱", "f": "𐨥", "q": "𐨐", "z": "𐨗", "x": "𐨐𐨯",
+    }
+    vowels = {"a": "𐨀", "i": "𐨀𐨁", "u": "𐨀𐨂", "e": "𐨀𐨅", "o": "𐨀𐨆"}
+    marks = {"a": "", "i": "𐨁", "u": "𐨂", "e": "𐨅", "o": "𐨆"}
+    mappings: list[Mapping] = []
+    glyphs: list[str] = []
+    lower = text.lower()
+    i = 0
+    keys = sorted(cons, key=len, reverse=True)
+    while i < len(text):
+        if text[i].isspace():
+            glyphs.append(" ")
+            _emit(mappings, text[i], "space", " ")
+            i += 1
+            continue
+        matched = None
+        for key in keys:
+            if lower.startswith(key, i):
+                matched = key
+                break
+        if matched:
+            vowel = "a"
+            take = len(matched)
+            if i + take < len(lower) and lower[i + take] in marks:
+                vowel = lower[i + take]
+                take += 1
+            glyph = cons[matched] + marks[vowel]
+            glyphs.append(glyph)
+            _emit(mappings, text[i : i + take], matched + vowel, glyph, "Kharoshthi akshara.")
+            i += take
+            continue
+        if lower[i] in vowels:
+            glyphs.append(vowels[lower[i]])
+            _emit(mappings, text[i], lower[i], vowels[lower[i]], "Independent Kharoshthi vowel.")
+            i += 1
+            continue
+        _emit(mappings, text[i], "unmapped", "", "dropped")
+        i += 1
+    return "".join(glyphs), mappings
+
+
+def _meroitic(text: str) -> tuple[str, list[Mapping]]:
+    table = {
+        "kh": "𐦭", "sh": "𐦯",
+        "a": "𐦠", "e": "𐦡", "i": "𐦢", "o": "𐦣", "u": "𐦣",
+        "y": "𐦤", "w": "𐦥", "b": "𐦦", "p": "𐦧", "m": "𐦨", "n": "𐦩",
+        "r": "𐦫", "l": "𐦬", "h": "𐦮", "s": "𐦯", "k": "𐦲", "c": "𐦲",
+        "q": "𐦳", "t": "𐦴", "d": "𐦷", "g": "𐦲", "f": "𐦧", "v": "𐦦",
+        "j": "𐦤", "z": "𐦯", "x": "𐦭",
+    }
+    return _map_letters(text, table, "Meroitic cursive alphasyllabary; consonants carry an inherent vowel.")
+
+
+_LYCIAN = {
+    "th": "𐊉",
+    "a": "𐊀", "e": "𐊁", "b": "𐊂", "g": "𐊄", "d": "𐊅", "i": "𐊆", "w": "𐊇", "z": "𐊈",
+    "j": "𐊊", "k": "𐊋", "c": "𐊋", "q": "𐊌", "l": "𐊍", "m": "𐊎", "n": "𐊏", "u": "𐊒",
+    "p": "𐊓", "r": "𐊕", "s": "𐊖", "t": "𐊗", "h": "𐊛", "x": "𐊜", "y": "𐊆", "v": "𐊂", "f": "𐊓",
+}
+_LYDIAN = {
+    "a": "𐤠", "b": "𐤡", "g": "𐤢", "d": "𐤣", "e": "𐤤", "v": "𐤥", "w": "𐤥", "i": "𐤦",
+    "y": "𐤧", "k": "𐤨", "c": "𐤹", "l": "𐤩", "m": "𐤪", "n": "𐤫", "o": "𐤬", "r": "𐤭",
+    "t": "𐤯", "u": "𐤰", "f": "𐤱", "q": "𐤲", "s": "𐤳", "x": "𐤨𐤳", "h": "𐤨", "p": "𐤡", "z": "𐤳",
+}
+_CARIAN = {
+    "sh": "𐊮",
+    "a": "𐊠", "d": "𐊢", "l": "𐊣", "r": "𐊥", "b": "𐊩", "m": "𐊪", "o": "𐊫", "t": "𐊭",
+    "s": "𐊰", "u": "𐊲", "n": "𐊵", "p": "𐊷", "i": "𐊹", "e": "𐊺", "k": "𐊼", "c": "𐊼",
+    "g": "𐋀", "x": "𐊴", "q": "𐊨", "w": "𐊲", "y": "𐊹", "h": "𐊼", "f": "𐊷", "v": "𐊩", "z": "𐊰",
+}
+_OLD_SOUTH_ARABIAN = {
+    "sh": "𐩦", "kh": "𐩭", "gh": "𐩶", "th": "𐩻", "dh": "𐩹",
+    "h": "𐩠", "l": "𐩡", "m": "𐩣", "q": "𐩤", "w": "𐩥", "u": "𐩥", "o": "𐩥",
+    "r": "𐩧", "b": "𐩨", "t": "𐩩", "k": "𐩫", "c": "𐩫", "n": "𐩬", "s": "𐩪",
+    "f": "𐩰", "p": "𐩰", "a": "𐩱", "e": "𐩱", "y": "𐩺", "i": "𐩺", "g": "𐩴",
+    "d": "𐩵", "z": "𐩸", "v": "𐩨", "x": "𐩭",
+}
+_OLD_NORTH_ARABIAN = {
+    "sh": "𐪆", "kh": "𐪍", "gh": "𐪖", "th": "𐪛", "dh": "𐪙",
+    "h": "𐪀", "l": "𐪁", "m": "𐪃", "q": "𐪄", "w": "𐪅", "u": "𐪅", "o": "𐪅",
+    "r": "𐪇", "b": "𐪈", "t": "𐪉", "k": "𐪋", "c": "𐪋", "n": "𐪌", "s": "𐪊",
+    "f": "𐪐", "p": "𐪐", "a": "𐪑", "e": "𐪑", "y": "𐪚", "i": "𐪚", "g": "𐪔",
+    "d": "𐪕", "z": "𐪘", "v": "𐪈", "x": "𐪍",
+}
+_NABATAEAN = {
+    "sh": "𐢝", "kh": "𐢊",
+    "a": "𐢁", "b": "𐢃", "g": "𐢄", "d": "𐢅", "h": "𐢇", "e": "𐢇", "w": "𐢈", "u": "𐢈", "o": "𐢈",
+    "z": "𐢉", "y": "𐢍", "i": "𐢍", "k": "𐢏", "c": "𐢏", "l": "𐢑", "m": "𐢓", "n": "𐢕",
+    "s": "𐢖", "p": "𐢘", "f": "𐢘", "q": "𐢚", "r": "𐢛", "t": "𐢞", "v": "𐢃", "x": "𐢏𐢖",
+}
+_PALMYRENE = {
+    "sh": "𐡵", "kh": "𐡧",
+    "a": "𐡠", "b": "𐡡", "g": "𐡢", "d": "𐡣", "h": "𐡤", "e": "𐡤", "w": "𐡥", "u": "𐡥", "o": "𐡥",
+    "z": "𐡦", "y": "𐡩", "i": "𐡩", "k": "𐡪", "c": "𐡪", "l": "𐡫", "m": "𐡬", "n": "𐡮",
+    "s": "𐡯", "p": "𐡱", "f": "𐡱", "q": "𐡳", "r": "𐡴", "t": "𐡶", "v": "𐡡", "x": "𐡪𐡯",
+}
+_HATRAN = {
+    "sh": "𐣴", "kh": "𐣧",
+    "a": "𐣠", "b": "𐣡", "g": "𐣢", "d": "𐣣", "h": "𐣤", "e": "𐣤", "w": "𐣥", "u": "𐣥", "o": "𐣥",
+    "z": "𐣦", "y": "𐣩", "i": "𐣩", "k": "𐣪", "c": "𐣪", "l": "𐣫", "m": "𐣬", "n": "𐣭",
+    "s": "𐣮", "p": "𐣰", "f": "𐣰", "q": "𐣲", "r": "𐣣", "t": "𐣵", "v": "𐣡", "x": "𐣪𐣮",
+}
+_GLAGOLITIC = {
+    "sh": "Ⱎ", "ch": "Ⱍ", "zh": "Ⰶ",
+    "a": "Ⰰ", "b": "Ⰱ", "v": "Ⰲ", "w": "Ⰲ", "g": "Ⰳ", "d": "Ⰴ", "e": "Ⰵ", "z": "Ⰸ",
+    "i": "Ⰹ", "k": "Ⰽ", "c": "Ⱌ", "l": "Ⰾ", "m": "Ⰿ", "n": "Ⱀ", "o": "Ⱁ", "p": "Ⱂ",
+    "r": "Ⱃ", "s": "Ⱄ", "t": "Ⱅ", "u": "Ⱆ", "f": "Ⱇ", "h": "Ⱈ", "y": "Ⱛ", "x": "Ⱈ", "q": "Ⰽ",
+}
+_OLD_HUNGARIAN = {
+    "sz": "𐲥", "zs": "𐲰", "cs": "𐲆", "gy": "𐲎", "ly": "𐲗", "ny": "𐲚", "ty": "𐲨",
+    "a": "𐲀", "b": "𐲂", "c": "𐲄", "d": "𐲇", "e": "𐲉", "f": "𐲌", "g": "𐲍", "h": "𐲏",
+    "i": "𐲐", "j": "𐲒", "k": "𐲓", "l": "𐲖", "m": "𐲘", "n": "𐲙", "o": "𐲛", "p": "𐲠",
+    "r": "𐲢", "s": "𐲤", "t": "𐲦", "u": "𐲪", "v": "𐲮", "w": "𐲮", "z": "𐲯", "y": "𐲐",
+    "q": "𐲓", "x": "𐲓𐲥",
+}
+_AVESTAN = {
+    "sh": "𐬱", "zh": "𐬲", "kh": "𐬑", "gh": "𐬖", "th": "𐬚", "dh": "𐬜",
+    "a": "𐬀", "ā": "𐬁", "e": "𐬈", "o": "𐬊", "i": "𐬌", "u": "𐬎",
+    "k": "𐬐", "c": "𐬗", "g": "𐬔", "j": "𐬘", "t": "𐬙", "d": "𐬛", "p": "𐬞",
+    "f": "𐬟", "b": "𐬠", "n": "𐬥", "m": "𐬨", "y": "𐬫", "v": "𐬬", "w": "𐬬",
+    "r": "𐬭", "l": "𐬭", "s": "𐬯", "z": "𐬰", "h": "𐬵", "q": "𐬐", "x": "𐬑",
+}
+_PAHLAVI = {
+    "sh": "𐭱",
+    "a": "𐭠", "b": "𐭡", "g": "𐭢", "d": "𐭣", "h": "𐭤", "e": "𐭤", "w": "𐭥", "u": "𐭥",
+    "o": "𐭥", "r": "𐭥", "z": "𐭦", "y": "𐭩", "i": "𐭩", "k": "𐭪", "c": "𐭪", "l": "𐭫",
+    "m": "𐭬", "q": "𐭬", "n": "𐭭", "s": "𐭮", "p": "𐭯", "f": "𐭯", "t": "𐭲", "v": "𐭡", "x": "𐭪𐭮",
+}
+_PARTHIAN = {
+    "sh": "𐭔",
+    "a": "𐭀", "b": "𐭁", "g": "𐭂", "d": "𐭃", "h": "𐭄", "e": "𐭄", "w": "𐭅", "u": "𐭅", "o": "𐭅",
+    "z": "𐭆", "y": "𐭉", "i": "𐭉", "k": "𐭊", "c": "𐭊", "l": "𐭋", "m": "𐭌", "n": "𐭍",
+    "s": "𐭎", "p": "𐭐", "f": "𐭐", "q": "𐭒", "r": "𐭓", "t": "𐭕", "v": "𐭁", "x": "𐭊𐭎",
+}
+_SAMARITAN = {
+    "sh": "ࠔ",
+    "a": "ࠀ", "b": "ࠁ", "g": "ࠂ", "d": "ࠃ", "h": "ࠄ", "e": "ࠄ", "w": "ࠅ", "u": "ࠅ", "o": "ࠅ",
+    "z": "ࠆ", "y": "ࠉ", "i": "ࠉ", "k": "ࠊ", "c": "ࠊ", "l": "ࠋ", "m": "ࠌ", "n": "ࠍ",
+    "s": "ࠎ", "p": "ࠐ", "f": "ࠐ", "q": "ࠒ", "r": "ࠓ", "t": "ࠕ", "v": "ࠁ", "x": "ࠊࠎ",
+}
+_ELYMAIC = {
+    "sh": "𐿴",
+    "a": "𐿠", "b": "𐿡", "g": "𐿢", "d": "𐿣", "h": "𐿤", "e": "𐿤", "w": "𐿥", "u": "𐿥", "o": "𐿥",
+    "z": "𐿦", "y": "𐿩", "i": "𐿩", "k": "𐿪", "c": "𐿪", "l": "𐿫", "m": "𐿬", "n": "𐿭",
+    "s": "𐿮", "p": "𐿰", "f": "𐿰", "q": "𐿲", "r": "𐿳", "t": "𐿵", "v": "𐿡", "x": "𐿪𐿮",
+}
+_MANICHAEAN = {
+    "sh": "𐫢", "kh": "𐫒",
+    "a": "𐫀", "b": "𐫁", "g": "𐫃", "d": "𐫅", "h": "𐫆", "e": "𐫆", "w": "𐫇", "u": "𐫇", "o": "𐫇",
+    "z": "𐫉", "y": "𐫏", "i": "𐫏", "k": "𐫐", "c": "𐫐", "l": "𐫓", "m": "𐫖", "n": "𐫗",
+    "s": "𐫘", "p": "𐫛", "f": "𐫜", "q": "𐫞", "r": "𐫡", "t": "𐫤", "v": "𐫁", "x": "𐫒",
+}
+_OLD_SOGDIAN = {
+    "sh": "𐼙",
+    "a": "𐼀", "b": "𐼂", "g": "𐼄", "d": "𐼘", "h": "𐼅", "e": "𐼅", "w": "𐼇", "u": "𐼇", "o": "𐼇",
+    "z": "𐼈", "y": "𐼊", "i": "𐼊", "k": "𐼋", "c": "𐼋", "l": "𐼌", "m": "𐼍", "n": "𐼎",
+    "s": "𐼑", "p": "𐼔", "f": "𐼔", "q": "𐼋", "r": "𐼘", "t": "𐼚", "v": "𐼂", "x": "𐼋𐼑",
+}
+_SOGDIAN = {
+    "sh": "𐽁",
+    "a": "𐼰", "b": "𐼱", "g": "𐼲", "d": "𐽀", "h": "𐼳", "e": "𐼳", "w": "𐼴", "u": "𐼴", "o": "𐼴",
+    "z": "𐼵", "y": "𐼷", "i": "𐼷", "k": "𐼸", "c": "𐼸", "l": "𐼹", "m": "𐼺", "n": "𐼻",
+    "s": "𐼼", "p": "𐼾", "f": "𐽃", "q": "𐼸", "r": "𐽀", "t": "𐽂", "v": "𐼱", "x": "𐼸𐼼",
+}
+_OLD_PERMIC = {
+    "sh": "𐍥",
+    "a": "𐍐", "b": "𐍑", "g": "𐍒", "d": "𐍓", "e": "𐍔", "z": "𐍗", "i": "𐍙", "k": "𐍚",
+    "c": "𐍭", "l": "𐍛", "m": "𐍜", "n": "𐍝", "o": "𐍩", "p": "𐍟", "r": "𐍠", "s": "𐍡",
+    "t": "𐍢", "u": "𐍣", "v": "𐍮", "w": "𐍮", "f": "𐍫", "h": "𐍬", "y": "𐍨", "q": "𐍚", "x": "𐍚𐍡",
+}
+_TIFINAGH = {
+    "sh": "ⵛ", "kh": "ⵅ", "gh": "ⵖ",
+    "a": "ⴰ", "b": "ⴱ", "g": "ⴳ", "d": "ⴷ", "e": "ⴻ", "f": "ⴼ", "k": "ⴽ", "c": "ⵛ",
+    "h": "ⵀ", "i": "ⵉ", "j": "ⵊ", "l": "ⵍ", "m": "ⵎ", "n": "ⵏ", "p": "ⵒ", "q": "ⵇ",
+    "r": "ⵔ", "s": "ⵙ", "t": "ⵜ", "u": "ⵓ", "o": "ⵓ", "w": "ⵡ", "y": "ⵢ", "z": "ⵣ",
+    "v": "ⴱ", "x": "ⵅ",
+}
+_PSALTER_PAHLAVI = {
+    "sh": "𐮐",
+    "a": "𐮀", "b": "𐮁", "g": "𐮂", "d": "𐮃", "h": "𐮄", "e": "𐮄", "w": "𐮅", "u": "𐮅",
+    "o": "𐮅", "r": "𐮅", "z": "𐮆", "y": "𐮈", "i": "𐮈", "k": "𐮉", "c": "𐮉", "l": "𐮊",
+    "m": "𐮋", "q": "𐮋", "n": "𐮌", "s": "𐮍", "p": "𐮎", "f": "𐮎", "t": "𐮑", "v": "𐮁", "x": "𐮉𐮍",
+}
+
+
 def _decorative_cipher(script: str, text: str) -> tuple[str, list[Mapping]]:
     inventories = {
         "linear_a": list("𐘀𐘁𐘂𐘃𐘄𐘅𐘆𐘇𐘈𐘉𐘊𐘋𐘌𐘍𐘎𐘏𐘐𐘑𐘒𐘓𐘔𐘕𐘖𐘗𐘘𐘙"),
@@ -621,6 +834,29 @@ def transliterate(script: str, text: str, decorative_cipher: bool = False) -> Tr
                 {chr(c): "𒀀" for c in range(ord("a"), ord("z") + 1)},
                 "Sumero-Akkadian is logo-syllabic; arbitrary Latin is not auto-spelled. Use a scholarly preset.",
             ),
+            "kharoshthi": _kharoshthi,
+            "lycian": lambda s: _abjad(s, _LYCIAN, "Lycian alphabet."),
+            "lydian": lambda s: _abjad(s, _LYDIAN, "Lydian alphabet."),
+            "carian": lambda s: _abjad(s, _CARIAN, "Carian alphabet."),
+            "old_south_arabian": lambda s: _abjad(s, _OLD_SOUTH_ARABIAN, "Old South Arabian musnad."),
+            "old_north_arabian": lambda s: _abjad(s, _OLD_NORTH_ARABIAN, "Old North Arabian alphabet."),
+            "nabataean": lambda s: _abjad(s, _NABATAEAN, "Nabataean abjad."),
+            "palmyrene": lambda s: _abjad(s, _PALMYRENE, "Palmyrene abjad."),
+            "hatran": lambda s: _abjad(s, _HATRAN, "Hatran abjad; resh shares the daleth letter."),
+            "meroitic": _meroitic,
+            "glagolitic": lambda s: _abjad(s, _GLAGOLITIC, "Glagolitic capitals."),
+            "old_hungarian": lambda s: _abjad(s, _OLD_HUNGARIAN, "Old Hungarian rovás capitals."),
+            "avestan": lambda s: _abjad(s, _AVESTAN, "Avestan alphabet."),
+            "pahlavi": lambda s: _abjad(s, _PAHLAVI, "Inscriptional Pahlavi abjad."),
+            "parthian": lambda s: _abjad(s, _PARTHIAN, "Inscriptional Parthian abjad."),
+            "samaritan": lambda s: _abjad(s, _SAMARITAN, "Samaritan letters."),
+            "elymaic": lambda s: _abjad(s, _ELYMAIC, "Elymaic abjad."),
+            "manichaean": lambda s: _abjad(s, _MANICHAEAN, "Manichaean abjad."),
+            "old_sogdian": lambda s: _abjad(s, _OLD_SOGDIAN, "Old Sogdian letters."),
+            "sogdian": lambda s: _abjad(s, _SOGDIAN, "Sogdian letters."),
+            "old_permic": lambda s: _abjad(s, _OLD_PERMIC, "Old Permic alphabet."),
+            "tifinagh": lambda s: _abjad(s, _TIFINAGH, "Tifinagh letters."),
+            "psalter_pahlavi": lambda s: _abjad(s, _PSALTER_PAHLAVI, "Psalter Pahlavi abjad."),
         }
         if script == "cuneiform":
             raise ValueError(

@@ -28,8 +28,13 @@ class LeidenEdition:
 
 
 _TOKEN = re.compile(
-    r"\[\.\.\.\]|\[…\]|\.\.\.|…|\[(?P<restored>[^\]]*)\]|⟨(?P<supplied>[^⟩]*)⟩|<(?P<supplied2>[^>]*)>|"
-    r"\{(?P<superfluous>[^}]*)\}|(?P<plain>[^\[\]⟨⟩<>{}]+)"
+    r"\[---\]|\[\.\.\.\]|\[…\]|\.\.\.|…"
+    r"|\[\[(?P<erased>[^\]]*)\]\]"
+    r"|\[(?P<supplied>[^\]]*)\]"
+    r"|⟨(?P<supplied2>[^⟩]*)⟩"
+    r"|<(?P<corr>[^>]*)>"
+    r"|\{(?P<superfluous>[^}]*)\}"
+    r"|(?P<plain>[^\[\]⟨⟩<>{}]+)"
 )
 
 
@@ -37,21 +42,25 @@ def parse_leiden(text: str) -> LeidenEdition:
     segments: list[LeidenSegment] = []
     for match in _TOKEN.finditer(text):
         raw = match.group(0)
-        if raw in {"...", "…", "[...]", "[…]"}:
+        if raw in {"...", "…", "[...]", "[…]", "[---]"}:
             segments.append(LeidenSegment("lost", ""))
-        elif match.group("restored") is not None:
-            body = match.group("restored")
+        elif match.group("erased") is not None:
+            segments.append(LeidenSegment("erased", match.group("erased")))
+        elif match.group("supplied") is not None:
+            body = match.group("supplied")
             if body.strip(".- ") == "":
                 segments.append(LeidenSegment("lost", ""))
             else:
-                segments.append(LeidenSegment("restored", body))
-        elif match.group("supplied") is not None or match.group("supplied2") is not None:
-            segments.append(LeidenSegment("supplied", match.group("supplied") or match.group("supplied2") or ""))
+                segments.append(LeidenSegment("supplied", body))
+        elif match.group("supplied2") is not None:
+            segments.append(LeidenSegment("supplied", match.group("supplied2")))
+        elif match.group("corr") is not None:
+            segments.append(LeidenSegment("corrected", match.group("corr")))
         elif match.group("superfluous") is not None:
             segments.append(LeidenSegment("superfluous", match.group("superfluous")))
         else:
             segments.append(LeidenSegment("plain", match.group("plain") or ""))
-    plain = "".join(seg.text for seg in segments if seg.kind != "lost")
+    plain = "".join(seg.text for seg in segments if seg.kind not in {"lost", "erased"})
     return LeidenEdition(source=text, plain=plain, segments=segments, leiden=text)
 
 
@@ -129,10 +138,10 @@ def raster_leiden(
                 _draw_run(draw, text, (x, y), size, preferred, "ltr")
                 boxes.append((x, y, x + lw, y + size))
                 x += lw
-            if kind == "superfluous" and boxes:
+            if kind in {"superfluous", "erased"} and boxes:
                 x0, y0, x1, y1 = boxes[-1]
                 draw.line((x0, (y0 + y1) // 2, x1, (y0 + y1) // 2), fill=220, width=max(2, size // 16))
-            if kind in {"restored", "supplied"} and boxes:
+            if kind in {"restored", "supplied", "corrected"} and boxes:
                 x0, _y0, x1, y1 = boxes[-1]
                 draw.line((x0, y1 + 2, x1, y1 + 2), fill=160, width=1)
         y += line_gap

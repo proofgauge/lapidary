@@ -35,7 +35,12 @@ def needs_shaping(text: str) -> bool:
     """Brahmi and other combining scripts must be drawn as shaped runs, not isolated code points."""
     for ch in text:
         cp = ord(ch)
-        if 0x11000 <= cp <= 0x1107F or 0x0300 <= cp <= 0x036F:
+        if (
+            0x11000 <= cp <= 0x1107F
+            or 0x10A00 <= cp <= 0x10A5F
+            or 0x0800 <= cp <= 0x083F
+            or 0x0300 <= cp <= 0x036F
+        ):
             return True
     return False
 
@@ -97,9 +102,9 @@ def _draw_run(
     preferred: str | None,
     direction: str,
 ) -> int:
-    if needs_shaping(text) and direction != "rtl":
+    if needs_shaping(text):
         key = preferred or "brahmi"
-        return _draw_shaped(draw, text, xy, size, key, "ltr")
+        return _draw_shaped(draw, text, xy, size, key, direction)
     x, y = xy
     chars = list(text)
     if direction == "rtl":
