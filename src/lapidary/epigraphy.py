@@ -103,3 +103,26 @@ def draw_scale_bar(rgb: np.ndarray, width_mm: float = 120.0) -> np.ndarray:
         tick_h = 5 if i % int(major) == 0 else 3
         draw.line((tx, y0 + bar_h, tx, y0 + bar_h + tick_h), fill=(18, 16, 14), width=1)
     return np.asarray(image, dtype=np.float32) / 255.0
+
+
+def draw_publication_scale(rgb: np.ndarray, width_mm: float = 120.0) -> np.ndarray:
+    """Publication plate: alternating mm/cm bar plus a five-step grayscale strip."""
+    barred = draw_scale_bar(rgb, width_mm=width_mm)
+    h, w = barred.shape[:2]
+    image = Image.fromarray(np.clip(barred * 255, 0, 255).astype(np.uint8), mode="RGB")
+    draw = ImageDraw.Draw(image)
+    steps = 5
+    strip_w = max(40, w // 8)
+    strip_h = max(8, h // 48)
+    margin = max(10, w // 40)
+    x0 = w - margin - strip_w
+    y0 = h - margin - strip_h - 16
+    cell = strip_w / steps
+    for i in range(steps):
+        tone = int(round(255 * i / (steps - 1)))
+        xa = int(round(x0 + i * cell))
+        xb = int(round(x0 + (i + 1) * cell))
+        draw.rectangle((xa, y0, xb, y0 + strip_h), fill=(tone, tone, tone), outline=(18, 16, 14))
+    font = pil_font("sans", max(10, h // 48))
+    draw.text((x0, y0 - max(12, h // 40)), "0–4", font=font, fill=(18, 16, 14))
+    return np.asarray(image, dtype=np.float32) / 255.0

@@ -30,6 +30,10 @@ def leiden_to_epidoc(text: str) -> str:
             parts.append(f"<corr>{body}</corr>")
         elif seg.kind == "superfluous":
             parts.append(f"<surplus>{body}</surplus>")
+        elif seg.kind == "abbreviation":
+            parts.append(f"<expan><ex>{body}</ex></expan>")
+        elif seg.kind == "unclear":
+            parts.append(f"<unclear>{body}</unclear>")
         elif seg.kind == "restored":
             parts.append(f'<supplied reason="lost">{body}</supplied>')
         else:

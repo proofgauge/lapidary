@@ -125,9 +125,18 @@ def normalize_input(text: str) -> str:
 
 def _contains_script_glyphs(script: str, text: str) -> bool:
     info = get_script(script)
+    script = info.id
     if info.font_key == "svg":
         tokens = text.split()
         return bool(tokens) and all(tok[:2] in {"RR", "IN"} for tok in tokens)
+    if info.id == "oracle-bone":
+        tokens = text.replace("\n", " ").split()
+        return bool(tokens) and all(tok.startswith("OB-") or tok in "日月王人大夫子" for tok in tokens)
+    if info.id == "paleo-hebrew":
+        letters = [ch for ch in text if not ch.isspace() and ch not in {"·", "𐤟"}]
+        return bool(letters) and all(
+            0x10900 <= ord(ch) <= 0x10915 or "\u05d0" <= ch <= "\u05ea" or ch in "ךםןףץ" for ch in letters
+        )
     ranges = {
         "egyptian": (0x13000, 0x1342F),
         "cuneiform": (0x12000, 0x123FF),
@@ -172,6 +181,10 @@ def _contains_script_glyphs(script: str, text: str) -> bool:
         "old_permic": (0x10350, 0x1037F),
         "tifinagh": (0x2D30, 0x2D7F),
         "psalter_pahlavi": (0x10B80, 0x10BAF),
+        "qumran-hebrew": (0x0590, 0x05FF),
+        "paleo-hebrew": (0x10900, 0x10915),
+        "syriac": (0x0700, 0x074F),
+        "geez": (0x1200, 0x137F),
     }
     lo, hi = ranges.get(script, (0, 0))
     letters = [ch for ch in text if not ch.isspace()]
@@ -755,12 +768,51 @@ _TIFINAGH = {
     "r": "ⵔ", "s": "ⵙ", "t": "ⵜ", "u": "ⵓ", "o": "ⵓ", "w": "ⵡ", "y": "ⵢ", "z": "ⵣ",
     "v": "ⴱ", "x": "ⵅ",
 }
+_HEBREW = {
+    "sh": "ש", "kh": "ח", "ts": "צ", "tz": "צ",
+    "a": "א", "b": "ב", "g": "ג", "d": "ד", "h": "ה", "e": "ה", "w": "ו", "u": "ו", "o": "ו", "v": "ו",
+    "z": "ז", "y": "י", "i": "י", "k": "כ", "c": "כ", "q": "ק", "l": "ל", "m": "מ", "n": "נ",
+    "s": "ס", "p": "פ", "f": "פ", "r": "ר", "t": "ת", "x": "כס",
+}
+_PALEO = {
+    "sh": "𐤔", "kh": "𐤇", "ts": "𐤑",
+    "a": "𐤀", "b": "𐤁", "g": "𐤂", "d": "𐤃", "h": "𐤄", "e": "𐤄", "w": "𐤅", "u": "𐤅", "o": "𐤅",
+    "z": "𐤆", "y": "𐤉", "i": "𐤉", "k": "𐤊", "c": "𐤊", "q": "𐤒", "l": "𐤋", "m": "𐤌", "n": "𐤍",
+    "s": "𐤎", "p": "𐤐", "f": "𐤐", "r": "𐤓", "t": "𐤕", "v": "𐤁", "x": "𐤊𐤎",
+}
+_SYRIAC = {
+    "sh": "ܫ", "kh": "ܚ",
+    "a": "ܐ", "b": "ܒ", "g": "ܓ", "d": "ܕ", "h": "ܗ", "e": "ܗ", "w": "ܘ", "u": "ܘ", "o": "ܘ",
+    "z": "ܙ", "y": "ܝ", "i": "ܝ", "k": "ܟ", "c": "ܟ", "q": "ܩ", "l": "ܠ", "m": "ܡ", "n": "ܢ",
+    "s": "ܣ", "p": "ܦ", "f": "ܦ", "r": "ܪ", "t": "ܬ", "v": "ܒ", "x": "ܟܣ",
+}
+_GEEZ = {
+    "ha": "ሀ", "hu": "ሁ", "hi": "ሂ", "haa": "ሃ", "he": "ሄ", "h": "ህ", "ho": "ሆ",
+    "la": "ለ", "lu": "ሉ", "li": "ሊ", "laa": "ላ", "le": "ሌ", "l": "ል", "lo": "ሎ",
+    "a": "አ", "u": "ኡ", "i": "ኢ", "aa": "ኣ", "e": "ኤ", "o": "ኦ",
+    "ba": "በ", "sa": "ሰ", "ma": "መ", "na": "ነ", "qa": "ቀ", "ta": "ተ", "wa": "ወ", "ya": "የ",
+    "ka": "ከ", "ra": "ረ",
+}
 _PSALTER_PAHLAVI = {
     "sh": "𐮐",
     "a": "𐮀", "b": "𐮁", "g": "𐮂", "d": "𐮃", "h": "𐮄", "e": "𐮄", "w": "𐮅", "u": "𐮅",
     "o": "𐮅", "r": "𐮅", "z": "𐮆", "y": "𐮈", "i": "𐮈", "k": "𐮉", "c": "𐮉", "l": "𐮊",
     "m": "𐮋", "q": "𐮋", "n": "𐮌", "s": "𐮍", "p": "𐮎", "f": "𐮎", "t": "𐮑", "v": "𐮁", "x": "𐮉𐮍",
 }
+
+
+def _oracle_tokens(text: str) -> tuple[str, list[Mapping]]:
+    table = {
+        "ri": "OB-RI", "sun": "OB-RI", "yue": "OB-YUE", "wang": "OB-WANG", "king": "OB-WANG",
+        "ren": "OB-REN", "bu": "OB-BU", "zhen": "OB-ZHEN", "gui": "OB-GUI", "mao": "OB-MAO",
+    }
+    mappings: list[Mapping] = []
+    tokens: list[str] = []
+    for word in text.lower().split():
+        glyph = table.get(word, "OB-BU")
+        tokens.append(glyph)
+        _emit(mappings, word, word, glyph, "Conventional oracle-bone graph token.")
+    return " ".join(tokens), mappings
 
 
 def _decorative_cipher(script: str, text: str) -> tuple[str, list[Mapping]]:
@@ -793,6 +845,7 @@ def _decorative_cipher(script: str, text: str) -> tuple[str, list[Mapping]]:
 
 def transliterate(script: str, text: str, decorative_cipher: bool = False) -> Transliteration:
     info = get_script(script)
+    script = info.id
     normalized = normalize_input(text)
     if info.kind == "undeciphered" or script in UNDECIPHERED:
         if not decorative_cipher:
@@ -857,11 +910,17 @@ def transliterate(script: str, text: str, decorative_cipher: bool = False) -> Tr
             "old_permic": lambda s: _abjad(s, _OLD_PERMIC, "Old Permic alphabet."),
             "tifinagh": lambda s: _abjad(s, _TIFINAGH, "Tifinagh letters."),
             "psalter_pahlavi": lambda s: _abjad(s, _PSALTER_PAHLAVI, "Psalter Pahlavi abjad."),
+            "qumran-hebrew": lambda s: _abjad(s, _HEBREW, "Unpointed Hebrew abjad; final forms are applied later."),
+            "paleo-hebrew": lambda s: _abjad(s, _PALEO, "Paleo-Hebrew / Phoenician letters."),
+            "syriac": lambda s: _abjad(s, _SYRIAC, "Unpointed Syriac Estrangela."),
+            "geez": lambda s: _abjad(s, _GEEZ, "Ge'ez syllabic approximations for Latin input."),
+            "oracle-bone": lambda s: _oracle_tokens(s),
         }
         if script == "cuneiform":
             raise ValueError(
                 "Sumero-Akkadian cuneiform is logo-syllabic. Use a scholarly preset or native cuneiform text."
             )
+        script = info.id
         if script not in handlers:
             raise ValueError(f"No transliterator for script {script!r}")
         glyphs, mappings = handlers[script](normalized)
@@ -875,8 +934,8 @@ def transliterate(script: str, text: str, decorative_cipher: bool = False) -> Tr
             historical=True,
             label="Phonetic transliteration for inscription; not a claim of ancient orthography for modern names.",
         )
-    preferred = None if info.font_key == "svg" else info.font_key
-    if info.font_key != "svg":
+    preferred = None if info.font_key in {"svg", "paleo", "oracle"} else info.font_key
+    if info.font_key not in {"svg", "paleo", "oracle"}:
         missing = missing_glyphs(result.glyphs, preferred)
         if missing:
             raise ValueError(f"Transliteration produced uncovered glyphs: {missing}")
@@ -923,6 +982,15 @@ _EGYPTIAN_REVERSE.update(
 
 def reverse_phonetic(script: str, glyphs: str) -> str:
     """Map glyphs back to the phonetic keys used by the transliterator, where unique."""
+    script = get_script(script).id
+    if script == "oracle-bone":
+        from lapidary.vector_scripts import ORACLE_READINGS, oracle_tokens
+
+        try:
+            tokens = oracle_tokens(glyphs)
+        except ValueError:
+            tokens = glyphs.split()
+        return " ".join(ORACLE_READINGS.get(tok, tok) for tok in tokens)
     tables: dict[str, dict[str, str]] = {
         "runic": {
             "ᚠ": "f", "ᚢ": "u", "ᚦ": "th", "ᚨ": "a", "ᚱ": "r", "ᚲ": "k", "ᚷ": "g", "ᚹ": "w",
@@ -943,6 +1011,20 @@ def reverse_phonetic(script: str, glyphs: str) -> str:
         | {"V": "u", "v": "u"},
         "greek": dict(_GREEK_REVERSE),
         "egyptian": dict(_EGYPTIAN_REVERSE),
+        "qumran-hebrew": _invert_table(_HEBREW)
+        | {"ך": "k", "ם": "m", "ן": "n", "ף": "p", "ץ": "ts", "ח": "ḥ", "ט": "ṭ", "ע": "ʿ", "צ": "ṣ", "ש": "š"},
+        "paleo-hebrew": _invert_table(_PALEO),
+        "syriac": _invert_table(_SYRIAC),
+        "geez": _invert_table(_GEEZ),
+        "samaritan": _invert_table(_SAMARITAN),
+        "glagolitic": _invert_table(_GLAGOLITIC),
+        "meroitic": {},
+        "tifinagh": _invert_table(_TIFINAGH),
+        "old_persian": {},
+        "brahmi": {},
+        "kharoshthi": {},
+        "cypriot": {},
+        "old_turkic": {},
     }
     table = tables.get(script)
     if table is None:

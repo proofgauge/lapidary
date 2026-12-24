@@ -581,9 +581,100 @@ def pinnacle_v4_sheet(path: str | Path) -> Path:
     return path
 
 
-def write_proofs(out_dir: str | Path, v2: bool = False, v3: bool = False, v4: bool = False) -> list[Path]:
+def dss_v6_sheet(path: str | Path) -> Path:
+    """v6 proof: Qumran parchment, papyrus, Paleo-Hebrew, and added ancient scripts."""
+    pad = 18
+    header = 58
+    tile_w, tile_h = 280, 200
+    cols = 4
+    panels_spec = [
+        ("Qumran Isaiah on aged scroll", "qumran-hebrew", "isaiah-scroll", "qumran-scroll"),
+        ("Paleo-Hebrew Tetragrammaton", "paleo-hebrew", "paleo-yhwh", "qumran-scroll"),
+        ("Paleo-Leviticus fragment", "paleo-hebrew", "paleo-leviticus", "qumran-scroll"),
+        ("Imperial Aramaic on papyrus", "aramaic", "aramaic-peace", "papyrus"),
+        ("Syriac Estrangela", "syriac", "syriac-abun", "parchment"),
+        ("Phoenician Ahiram", "phoenician", "ahiram", "limestone"),
+        ("Samaritan Shema", "samaritan", "samaritan-shema", "parchment"),
+        ("Ge'ez Trinitarian opening", "geez", "geez-besme", "parchment"),
+        ("Coptic ink on papyrus", "coptic", "penjoeis", "papyrus"),
+        ("Gothic Atta unsar", "gothic", "atta-unsar", "parchment"),
+        ("Glagolitic prayer", "glagolitic", "glagolitic-gospodi", "parchment"),
+        ("Ogham stem", "ogham", "maqqi-mucoi", "granite"),
+        ("Etruscan ownership", "old_italic", "mi-larthias", "limestone"),
+        ("Old Persian Darius", "old_persian", "darius-king", "limestone"),
+        ("Ugaritic Baal", "ugaritic", "baal-ugart", "clay"),
+        ("Ashokan Brahmi", "brahmi", "devanampiya", "sandstone"),
+        ("Kharoshthi edict", "kharoshthi", "kharoshthi-ashoka", "sandstone"),
+        ("Oracle-bone divination", "oracle-bone", "oracle-divination", "wood"),
+        ("Old Turkic budun", "old_turkic", "turk-budun", "granite"),
+        ("Meroitic qore", "meroitic", "meroitic-qore", "sandstone"),
+        ("Cypriot basileus", "cypriot", "pasileuse", "limestone"),
+        ("Tifinagh azul", "tifinagh", "tifinagh-azul", "sandstone"),
+        ("Upgraded parchment", "greek", "greek-ink", "parchment"),
+        ("Bronze plate", "latin", "spqr", "bronze"),
+    ]
+    rows = (len(panels_spec) + 1 + cols - 1) // cols
+    sheet = Image.new(
+        "RGB",
+        (cols * tile_w + (cols + 1) * pad, header + rows * (tile_h + 40) + (rows + 1) * pad),
+        (236, 230, 220),
+    )
+    draw = ImageDraw.Draw(sheet)
+    draw.text(
+        (pad, 16),
+        "Lapidary v0.6 — Dead Sea Scrolls, upgraded skins, and ancient scripts",
+        font=pil_font("serif", 26),
+        fill=(28, 24, 20),
+    )
+    rendered: list[tuple[str, np.ndarray]] = []
+    for i, (caption, script, preset, surface) in enumerate(panels_spec):
+        result = render_still(
+            RenderRequest(
+                script=script,
+                preset=preset,
+                surface=surface,
+                width=tile_w,
+                height=tile_h,
+                seed=40 + i,
+                light_azimuth=132,
+                light_elevation=20,
+            )
+        )
+        rendered.append((caption, result.rgb))
+    detail = render_still(
+        RenderRequest(
+            script="qumran-hebrew",
+            preset="isaiah-scroll",
+            surface="qumran-scroll",
+            width=tile_w,
+            height=tile_h,
+            seed=7,
+            light_azimuth=200,
+            light_elevation=12,
+            scale_bar_mm=120,
+        )
+    )
+    rendered.append(("RTI / raking detail with publication scale", detail.rgb))
+    for i, (caption, rgb) in enumerate(rendered):
+        r, c = divmod(i, cols)
+        x = pad + c * (tile_w + pad)
+        y = header + pad + r * (tile_h + 40 + pad)
+        tile = Image.fromarray(np.clip(rgb * 255, 0, 255).astype(np.uint8)).resize((tile_w, tile_h))
+        sheet.paste(tile, (x, y))
+        _label(draw, (x, y + tile_h + 8), caption, 14)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(path)
+    return path
+
+
+def write_proofs(
+    out_dir: str | Path, v2: bool = False, v3: bool = False, v4: bool = False, v6: bool = False
+) -> list[Path]:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if v6:
+        return [dss_v6_sheet(out / "v6-dss-sheet.png")]
     if v4:
         return [pinnacle_v4_sheet(out / "v4-pinnacle-sheet.png")]
     if v3:

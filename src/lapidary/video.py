@@ -63,7 +63,7 @@ def render_video(
         text, _translit, _leiden, _mapping, edition = _prepare_text(request, info, preset, text)
         surface = make_surface(surface_name, request.width, request.height, seed=request.seed)
         direction = resolve_direction(request, info, preset)
-        mask, _gaps = build_layout(request, text, info, preset, direction, edition=edition)
+        mask, _gaps, _glyph = build_layout(request, text, info, preset, direction, edition=edition)
     frames = max(2, int(round(fps * seconds)))
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

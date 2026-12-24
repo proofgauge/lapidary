@@ -25,6 +25,13 @@ class GlyphMask:
     width: int
     height: int
     baseline_boxes: list[tuple[int, int, int, int]]
+    direction: str = "ltr"
+    glyph_boxes: list[tuple[int, int, int, int]] | None = None
+    align: str = "center"
+
+    def __post_init__(self) -> None:
+        if self.glyph_boxes is None:
+            self.glyph_boxes = []
 
 
 def _line_direction(direction: str) -> str:
@@ -40,6 +47,8 @@ def needs_shaping(text: str) -> bool:
             or 0x10A00 <= cp <= 0x10A5F
             or 0x0800 <= cp <= 0x083F
             or 0x0300 <= cp <= 0x036F
+            or 0x0590 <= cp <= 0x05FF
+            or 0x0700 <= cp <= 0x074F
         ):
             return True
     return False
@@ -130,6 +139,41 @@ def _draw_run(
     return total
 
 
+def _glyph_boxes_for_line(
+    text: str,
+    x: int,
+    y: int,
+    size: int,
+    preferred: str | None,
+    direction: str,
+) -> list[tuple[int, int, int, int]]:
+    """Logical-order boxes: first letter is leftmost for LTR and rightmost for RTL."""
+    chars = [ch for ch in text if ch not in "\n\r"]
+    boxes: list[tuple[int, int, int, int]] = []
+    advances: list[tuple[str, int]] = []
+    for ch in chars:
+        if ch == " ":
+            advances.append((ch, max(size // 3, 4)))
+            continue
+        key = font_key_for_char(ch, preferred) or "sans"
+        bbox = pil_font(key, size).getbbox(ch)
+        adv = max(bbox[2] - bbox[0], int(size * 0.28)) + max(1, size // 18)
+        advances.append((ch, adv))
+    if direction == "rtl":
+        cursor = x + sum(adv for _ch, adv in advances)
+        for ch, adv in advances:
+            cursor -= adv
+            if ch != " ":
+                boxes.append((cursor, y, cursor + adv, y + size))
+    else:
+        cursor = x
+        for ch, adv in advances:
+            if ch != " ":
+                boxes.append((cursor, y, cursor + adv, y + size))
+            cursor += adv
+    return boxes
+
+
 def embolden_mask(mask: np.ndarray, radius: int = 1) -> np.ndarray:
     """Thicken outline-font strokes so a V-cut reads as carved relief."""
     if radius <= 0:
@@ -166,17 +210,19 @@ def raster_lines(
     block_h = line_gap * len(lines)
     y = (height - block_h) // 2
     boxes: list[tuple[int, int, int, int]] = []
+    glyph_boxes: list[tuple[int, int, int, int]] = []
+    align = "right" if direction == "rtl" else "left"
     for line in lines:
         lw, _ = _measure(line, size, preferred)
+        # Keep the inscription optically centred; reading order still starts at the
+        # right for RTL and at the left for LTR.
+        x = (width - lw) // 2
         if direction == "rtl":
-            # Measure without inking the origin; the earlier dummy draw left a ghost line.
-            run_w = _measure(line, size, preferred)[0]
-            x = (width - run_w) // 2
             _draw_run(draw, line, (x, y), size, preferred, "rtl")
         else:
-            x = (width - lw) // 2
             _draw_run(draw, line, (x, y), size, preferred, "ltr")
         boxes.append((x, y, x + lw, y + size))
+        glyph_boxes.extend(_glyph_boxes_for_line(line, x, y, size, preferred, direction))
         y += line_gap
     # Text that already contains cartouche signs is framed by those glyphs.
     if cartouche and boxes and "𓍹" not in text and "𓍺" not in text:
@@ -188,7 +234,15 @@ def raster_lines(
         draw.rounded_rectangle((x0, y0, x1, y1), radius=size // 2, outline=255, width=stroke)
     mask = np.asarray(image, dtype=np.float32) / 255.0
     mask = gaussian_filter(mask, sigma=0.45)
-    return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=boxes)
+    return GlyphMask(
+        mask=np.clip(mask, 0, 1),
+        width=width,
+        height=height,
+        baseline_boxes=boxes,
+        direction=direction,
+        glyph_boxes=glyph_boxes,
+        align=align,
+    )
 
 
 MIRROR_SCRIPTS = {"greek", "latin", "old_italic", "anatolian"}
@@ -330,24 +384,35 @@ def raster_vertical(
     glyph_h = int(size * 1.16)
     block_h = glyph_h * longest
     col_w = int(size * 1.28)
-    block_w = col_w * len(columns)
     y0 = (height - block_h) // 2
-    x0 = (width - block_w) // 2
+    right = int(width * (1 - margin))
+    left = int(width * margin)
     boxes: list[tuple[int, int, int, int]] = []
-    order = list(range(len(columns)))
-    if columns_rtl:
-        order = list(reversed(order))
-    for slot, col_index in enumerate(order):
-        column = columns[col_index]
-        cx = x0 + slot * col_w + col_w // 2
+    glyph_boxes: list[tuple[int, int, int, int]] = []
+    for col_index, column in enumerate(columns):
+        if columns_rtl:
+            # First column starts at the right margin.
+            x_left = right - (col_index + 1) * col_w
+        else:
+            x_left = left + col_index * col_w
+        cx = x_left + col_w // 2
         for gi, ch in enumerate(column):
             row = (longest - 1 - gi) if upward else gi
             cy = y0 + row * glyph_h + glyph_h // 2
             _draw_glyph_centered(ImageDraw.Draw(image), ch, cx, cy, size, preferred)
-        boxes.append((cx - col_w // 2, y0, cx + col_w // 2, y0 + block_h))
+            glyph_boxes.append((x_left, y0 + row * glyph_h, x_left + col_w, y0 + (row + 1) * glyph_h))
+        boxes.append((x_left, y0, x_left + col_w, y0 + block_h))
     mask = np.asarray(image, dtype=np.float32) / 255.0
     mask = gaussian_filter(mask, sigma=0.42)
-    return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=boxes)
+    return GlyphMask(
+        mask=np.clip(mask, 0, 1),
+        width=width,
+        height=height,
+        baseline_boxes=boxes,
+        direction="vertical",
+        glyph_boxes=glyph_boxes,
+        align="right" if columns_rtl else "left",
+    )
 
 
 def raster_ogham_stem(
@@ -371,7 +436,21 @@ def raster_ogham_stem(
     )
     fitted.paste(resized, ((width - resized.size[0]) // 2, (height - resized.size[1]) // 2))
     mask = np.asarray(fitted, dtype=np.float32) / 255.0
-    return GlyphMask(mask=np.clip(mask, 0, 1), width=width, height=height, baseline_boxes=[])
+    ink = mask > 0.2
+    glyph_boxes: list[tuple[int, int, int, int]] = []
+    if ink.any():
+        ys, xs = np.where(ink)
+        # Ogham reads upward: record a single stem box from the bottom start.
+        glyph_boxes.append((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+    return GlyphMask(
+        mask=np.clip(mask, 0, 1),
+        width=width,
+        height=height,
+        baseline_boxes=glyph_boxes,
+        direction="vertical",
+        glyph_boxes=glyph_boxes,
+        align="center",
+    )
 
 
 def _archimedes_samples(
