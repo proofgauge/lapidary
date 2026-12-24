@@ -242,15 +242,18 @@ def _prepare_text_with_provenance(
     raw_leiden_on = request.leiden or _looks_like_leiden(raw_text) or (
         protect and ("\u0323" in raw_text or _has_leiden_abbreviation(raw_text))
     )
+    # Complete precomposed dot-below letters can be ordinary transliteration.
+    # Recognize their editorial meaning only on explicit Latin/Greek Leiden input.
+    canonical_underdots = request.leiden and info.id in {"greek", "latin"}
     if protect and raw_leiden_on:
-        original = parse_leiden(raw_text)
+        original = parse_leiden(raw_text, canonical_underdots=canonical_underdots)
         edition = display_edition(
             raw_text, [LeidenSegment(seg.kind, normalize(seg.text)) for seg in original.segments]
         )
     else:
         text = normalize(raw_text)
         leiden_on = request.leiden or _looks_like_leiden(text)
-        edition = parse_leiden(text) if leiden_on else None
+        edition = parse_leiden(text, canonical_underdots=canonical_underdots) if leiden_on else None
         if edition is not None:
             # Keep the unmodified input while retaining the existing display markup.
             edition.source = raw_text
