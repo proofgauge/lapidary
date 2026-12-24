@@ -29,6 +29,7 @@ def write_svg(
     title: str | None = None,
     transliteration: str | None = None,
     gloss: str | None = None,
+    description: str | None = None,
 ) -> None:
     info: ScriptInfo = get_script(script)
     preferred = None if info.font_key == "svg" else info.font_key
@@ -39,6 +40,8 @@ def write_svg(
         "<rect width='100%' height='100%' fill='#f4efe4'/>",
         f"<title>{escape(title or info.name)}</title>",
     ]
+    if description:
+        parts.append(f"<desc>{escape(description)}</desc>")
     y = 160
     if info.font_key == "svg":
         parts.append(
