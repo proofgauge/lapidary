@@ -264,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reader.add_argument("--out-json", help="Write the reading as JSON")
     reader.add_argument("--out-overlay", help="Write an annotated overlay PNG")
-    reader.add_argument("--speak", help="Also synthesize a WAV of the reading")
+    reader.add_argument("--speak", help="Also synthesize a WAV of the offline reading")
     reader.add_argument("--reverb", choices=["none", "temple", "cave"], default="none")
     reader.add_argument(
         "--tts-provider",
@@ -393,7 +393,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "read":
             result, rgb, enhanced = read_image(args.source, script=args.script, direction=args.direction)
             if args.vision_provider:
-                vision = transcribe_inscription(
+                # The offline score, boxes and direction describe the offline transcription only.
+                result.vision = transcribe_inscription(
                     enhanced,
                     provider=args.vision_provider,
                     model=args.vision_model,
@@ -401,14 +402,6 @@ def main(argv: list[str] | None = None) -> int:
                     target_lang=args.target_lang,
                     script_hint=args.script,
                 )
-                result.mode = "vision"
-                result.vision = vision
-                if vision.get("transcription"):
-                    result.unicode = vision["transcription"]
-                if vision.get("transliteration"):
-                    result.transliteration = vision["transliteration"]
-                if vision.get("notes"):
-                    result.notes = vision["notes"]
             write_read_outputs(result, rgb, out_json=args.out_json, out_overlay=args.out_overlay)
             if args.speak:
                 spoken = speak(
@@ -421,15 +414,26 @@ def main(argv: list[str] | None = None) -> int:
                     tts_base_url=args.tts_base_url,
                     reverb=args.reverb,
                 )
+                status_stream = sys.stderr if args.json else sys.stdout
                 if spoken.pronunciation_status == "undeciphered":
-                    print(spoken.notes)
+                    print(spoken.notes, file=status_stream)
                 elif spoken.wav:
-                    print(spoken.wav)
-            if args.json or not args.out_json:
-                print(result.to_json() if args.json else result.unicode)
-                if not args.json:
-                    print(result.transliteration)
-                    print(f"{result.script}  confidence={result.confidence:.3f}  direction={result.direction}")
+                    print(spoken.wav, file=status_stream)
+            if args.json:
+                print(result.to_json())
+            elif not args.out_json:
+                if result.vision is not None:
+                    print("Offline template reading:")
+                print(result.unicode)
+                print(result.transliteration)
+                print(f"{result.script}  confidence={result.confidence:.3f}  direction={result.direction}")
+                if result.vision is not None:
+                    vision = result.vision
+                    print(f"Vision interpretation ({vision['provider']}, {vision['model']}):")
+                    print(vision["transcription"] or "(no transcription returned)")
+                    for key in ("script", "transliteration", "translation", "notes"):
+                        if vision[key]:
+                            print(f"{key}: {vision[key]}")
             return 0
         if args.command == "speak":
             if not args.text and not args.preset:
