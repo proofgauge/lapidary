@@ -585,7 +585,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
     """v6 proof: Qumran parchment, papyrus, Paleo-Hebrew, and added ancient scripts."""
     pad = 18
     header = 58
-    tile_w, tile_h = 280, 200
+    tile_w, tile_h = 480, 340
     cols = 4
     panels_spec = [
         ("Qumran Isaiah on aged scroll", "qumran-hebrew", "isaiah-scroll", "qumran-scroll"),
@@ -605,7 +605,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
         ("Ugaritic Baal", "ugaritic", "baal-ugart", "clay"),
         ("Ashokan Brahmi", "brahmi", "devanampiya", "sandstone"),
         ("Kharoshthi edict", "kharoshthi", "kharoshthi-ashoka", "sandstone"),
-        ("Oracle-bone divination", "oracle-bone", "oracle-divination", "wood"),
+        ("Oracle-bone divination", "oracle-bone", "oracle-divination", "bone"),
         ("Old Turkic budun", "old_turkic", "turk-budun", "granite"),
         ("Meroitic qore", "meroitic", "meroitic-qore", "sandstone"),
         ("Cypriot basileus", "cypriot", "pasileuse", "limestone"),
@@ -627,6 +627,7 @@ def dss_v6_sheet(path: str | Path) -> Path:
         fill=(28, 24, 20),
     )
     rendered: list[tuple[str, np.ndarray]] = []
+    carved_contrast = {"ogham", "old_persian", "oracle-bone", "phoenician", "old_italic", "old_turkic"}
     for i, (caption, script, preset, surface) in enumerate(panels_spec):
         result = render_still(
             RenderRequest(
@@ -636,8 +637,8 @@ def dss_v6_sheet(path: str | Path) -> Path:
                 width=tile_w,
                 height=tile_h,
                 seed=40 + i,
-                light_azimuth=132,
-                light_elevation=20,
+                light_azimuth=142 if script in carved_contrast else 128,
+                light_elevation=11 if script in carved_contrast else 16,
             )
         )
         rendered.append((caption, result.rgb))

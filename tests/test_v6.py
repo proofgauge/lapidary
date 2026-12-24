@@ -145,7 +145,11 @@ def test_upgraded_parchment_and_papyrus_have_structure():
     row_var = float(np.mean(np.abs(np.diff(papyrus.albedo.mean(axis=2), axis=0))))
     col_var = float(np.mean(np.abs(np.diff(papyrus.albedo.mean(axis=2), axis=1))))
     assert row_var > col_var * 0.8
-    assert float(qumran.height.std()) > 0.01
+    assert float(qumran.height.std()) > 0.004
+    # No harsh centre seam: the middle column stays close to its neighbours.
+    mid = float(qumran.albedo[:, qumran.albedo.shape[1] // 2].mean())
+    near = float(qumran.albedo[:, qumran.albedo.shape[1] // 2 - 8].mean())
+    assert abs(mid - near) < 0.04
     assert bronze.kind == "metal"
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 from lapidary.noise import cracks, fbm, normalize
 
@@ -17,6 +17,27 @@ class Surface:
     height: np.ndarray
     roughness: np.ndarray
     kind: str
+
+
+def _warped_fbm(
+    h: int,
+    w: int,
+    seed: int,
+    octaves: int = 5,
+    scale: float = 32.0,
+    warp: float = 12.0,
+) -> np.ndarray:
+    """fBm with domain warp so cubic zoom does not leave a clover lattice."""
+    field = fbm(h, w, seed, octaves=octaves, scale=scale)
+    dx = (fbm(h, w, seed + 17, octaves=3, scale=scale * 1.3) - 0.5) * warp
+    dy = (fbm(h, w, seed + 29, octaves=3, scale=scale * 1.3) - 0.5) * warp
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    sampled = map_coordinates(field, [yy + dy, xx + dx], order=1, mode="reflect")
+    sampled -= sampled.min()
+    peak = float(sampled.max())
+    if peak > 0:
+        sampled /= peak
+    return sampled.astype(np.float32)
 
 
 def _rgb(h: int, w: int, color: tuple[float, float, float]) -> np.ndarray:
@@ -40,6 +61,7 @@ def make_surface(name: str, width: int, height: int, seed: int = 7) -> Surface:
         "parchment": _parchment,
         "notebook": _notebook,
         "wood": _wood,
+        "bone": _bone,
         "steatite": _steatite,
         "granodiorite": _granodiorite,
         "basalt": _basalt,
@@ -144,74 +166,63 @@ def _terracotta(w: int, h: int, seed: int) -> Surface:
 
 
 def _papyrus(w: int, h: int, seed: int) -> Surface:
-    """Cyperus papyrus: horizontal recto bundles, faint vertical verso, pith speckles, splits."""
+    """Organic Cyperus papyrus: overlapping recto strips and faint verso fibres."""
     rng = np.random.default_rng(seed)
-    pith = fbm(h, w, seed, octaves=4, scale=16)
-    stain = fbm(h, w, seed + 3, octaves=4, scale=70)
-    moisture = fbm(h, w, seed + 8, octaves=3, scale=110)
-    # Strong horizontal recto strips.
-    strip_h = max(6, h // 18)
-    recto = np.zeros((h, w), dtype=np.float32)
-    for y in range(0, h, strip_h):
-        wobble = int(2 * np.sin(y / 17.0 + seed))
-        y0 = min(h - 1, max(0, y + wobble))
-        recto[y0 : min(h, y0 + max(2, strip_h - 2)), :] = 0.55 + 0.45 * pith[y0 : min(h, y0 + max(2, strip_h - 2)), :]
-        if y0 + strip_h - 1 < h:
-            recto[y0 + strip_h - 1, :] = 0.15
-    # Subtle vertical verso fibres.
-    verso = 0.5 + 0.5 * np.sin(np.linspace(0, w / 3.4, w, dtype=np.float32) + 2.0 * pith[0])
-    verso = np.broadcast_to(verso, (h, w))
-    splits = cracks(h, w, seed + 12, count=5)
-    height = 0.22 * pith + 0.28 * recto + 0.08 * verso - 0.05 * splits
-    albedo = _rgb(h, w, (0.76, 0.64, 0.38))
-    albedo[..., 0] *= 0.86 + 0.18 * recto
-    albedo[..., 1] *= 0.84 + 0.14 * pith
-    albedo[..., 2] *= 0.80 + 0.10 * verso
-    albedo *= (0.90 + 0.12 * stain)[..., None]
-    albedo *= (0.94 + 0.08 * moisture)[..., None]
-    # Dark vascular pith speckles.
-    speck = rng.random((h, w)) > 0.982
-    albedo[speck] *= 0.55
-    # Frayed left and right edges.
-    edge = np.clip((np.minimum(np.arange(w), w - 1 - np.arange(w)) / max(8, w // 28)), 0, 1)
-    albedo *= (0.72 + 0.28 * edge)[None, :, None]
-    height *= 0.85 + 0.15 * edge[None, :]
-    return Surface("papyrus", np.clip(albedo, 0, 1), height.astype(np.float32), 0.68 + 0.22 * pith, "paper")
+    pith = _warped_fbm(h, w, seed, octaves=5, scale=14, warp=6)
+    fibre = _warped_fbm(h, w, seed + 2, octaves=4, scale=5, warp=3)
+    stain = _warped_fbm(h, w, seed + 3, octaves=4, scale=80, warp=10)
+    moisture = _warped_fbm(h, w, seed + 8, octaves=3, scale=120, warp=12)
+    pitch = max(18.0, h / 8.0)
+    wander = (_warped_fbm(h, w, seed + 5, octaves=2, scale=56, warp=8) - 0.5) * (pitch * 0.18)
+    yy = np.arange(h, dtype=np.float32)[:, None]
+    coord = (yy + wander) / pitch
+    strip = np.floor(coord)
+    frac = coord - strip
+    tone = np.sin(strip * 12.9898 + seed * 0.17) * 43758.5453
+    tone = (tone - np.floor(tone)).astype(np.float32)
+    pith_band = (0.5 + 0.5 * np.cos(frac * 2.0 * np.pi)).astype(np.float32)
+    edge = np.minimum(frac, 1.0 - frac)
+    seam = np.clip(1.0 - edge / 0.10, 0, 1).astype(np.float32)
+    seam = gaussian_filter(seam, sigma=(1.2, 0.5))
+    # Verso fibres run vertically and show through the recto pith.
+    verso = gaussian_filter(_warped_fbm(h, w, seed + 11, octaves=4, scale=6, warp=3), sigma=(4.6, 0.4))
+    height = gaussian_filter(0.006 * pith + 0.004 * seam + 0.003 * verso, sigma=3.4)
+    albedo = _rgb(h, w, (0.80, 0.70, 0.46))
+    albedo *= (0.84 + 0.22 * tone)[..., None]
+    albedo *= (0.93 + 0.10 * pith_band)[..., None]
+    albedo[..., 0] *= 0.96 + 0.06 * pith
+    albedo *= (1.0 - 0.07 * seam)[..., None]
+    albedo *= (0.93 + 0.11 * verso)[..., None]
+    albedo *= (0.97 + 0.04 * fibre)[..., None]
+    albedo *= (0.95 + 0.07 * stain)[..., None]
+    albedo *= (0.97 + 0.04 * moisture)[..., None]
+    speck = rng.random((h, w)) > 0.9975
+    albedo[speck] *= 0.92
+    edge_x = np.clip(np.minimum(np.arange(w), w - 1 - np.arange(w)) / max(10, w // 24), 0, 1)
+    albedo *= (0.88 + 0.12 * edge_x)[None, :, None]
+    return Surface("papyrus", np.clip(albedo, 0, 1), height.astype(np.float32), 0.64 + 0.16 * pith, "paper")
 
 
 def _follicle_field(h: int, w: int, seed: int) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    field = np.zeros((h, w), dtype=np.float32)
-    clusters = max(18, (h * w) // 1800)
-    for _ in range(clusters):
-        cy = int(rng.integers(0, h))
-        cx = int(rng.integers(0, w))
-        n = int(rng.integers(4, 11))
-        for _k in range(n):
-            y = int(np.clip(cy + rng.integers(-3, 4), 0, h - 1))
-            x = int(np.clip(cx + rng.integers(-3, 4), 0, w - 1))
-            field[y, x] = 1.0
-    return gaussian_filter(field, sigma=0.45)
+    """Soft clustered pore field. No hard black dots."""
+    pores = _warped_fbm(h, w, seed, octaves=4, scale=5.0, warp=3.0)
+    clusters = _warped_fbm(h, w, seed + 1, octaves=2, scale=22.0, warp=6.0)
+    field = np.clip((pores - 0.72) * 2.2, 0, 1) * np.clip((clusters - 0.55) * 1.6, 0, 1)
+    return gaussian_filter(field.astype(np.float32), sigma=0.9)
 
 
-def _stain_rings(h: int, w: int, seed: int, count: int = 4) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    yy, xx = np.mgrid[0:h, 0:w]
-    rings = np.zeros((h, w), dtype=np.float32)
-    for _ in range(count):
-        cy = rng.uniform(0.1 * h, 0.9 * h)
-        cx = rng.uniform(0.1 * w, 0.9 * w)
-        radius = rng.uniform(0.08, 0.22) * min(h, w)
-        dist = np.hypot(yy - cy, xx - cx)
-        ring = np.exp(-0.5 * ((dist - radius) / max(2.0, radius * 0.08)) ** 2)
-        rings = np.maximum(rings, ring.astype(np.float32))
-    return rings
+def _soft_folds(h: int, w: int, seed: int) -> np.ndarray:
+    """Gentle organic fold shading, not straight scratch lines."""
+    horiz = _warped_fbm(h, w, seed, octaves=3, scale=max(22.0, h / 5.0), warp=8)
+    vert = _warped_fbm(h, w, seed + 3, octaves=3, scale=max(26.0, w / 4.0), warp=8)
+    folds = np.clip((horiz - 0.62) * 1.6, 0, 1) * 0.65 + np.clip((vert - 0.68) * 1.4, 0, 1) * 0.35
+    return gaussian_filter(folds.astype(np.float32), sigma=2.2)
 
 
 def _torn_edges(h: int, w: int, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:h, 0:w]
-    jag = fbm(h, w, seed, octaves=4, scale=18)
+    jag = _warped_fbm(h, w, seed, octaves=4, scale=22, warp=6)
     margin = 0.045 + 0.04 * jag
     dist = np.minimum.reduce(
         [
@@ -230,56 +241,31 @@ def _torn_edges(h: int, w: int, seed: int) -> np.ndarray:
 
 
 def _parchment_body(w: int, h: int, seed: int, name: str, aged: bool) -> Surface:
-    mottling = fbm(h, w, seed, octaves=5, scale=48)
-    foxing = fbm(h, w, seed + 4, octaves=4, scale=22)
+    leather = _warped_fbm(h, w, seed, octaves=6, scale=28, warp=10)
+    fine = _warped_fbm(h, w, seed + 1, octaves=4, scale=7, warp=3)
+    mottling = _warped_fbm(h, w, seed + 4, octaves=3, scale=72, warp=14)
     follicles = _follicle_field(h, w, seed + 2)
-    rings = _stain_rings(h, w, seed + 6, count=5 if aged else 3)
-    crease = cracks(h, w, seed + 9, count=4 if aged else 2)
-    seam = np.zeros((h, w), dtype=np.float32)
-    seam_x = w // 2
-    seam[:, max(0, seam_x - 1) : min(w, seam_x + 2)] = 1.0
-    stitch = np.zeros((h, w), dtype=np.float32)
-    for y in range(8, h - 8, 11):
-        stitch[y : y + 2, max(0, seam_x - 3) : min(w, seam_x + 4)] = 1.0
-    holes = np.zeros((h, w), dtype=np.float32)
-    rng = np.random.default_rng(seed + 15)
-    yy, xx = np.mgrid[0:h, 0:w]
-    for _ in range(5 if aged else 2):
-        cy = int(rng.integers(h // 8, 7 * h // 8))
-        cx = int(rng.integers(w // 8, 7 * w // 8))
-        rad = float(rng.uniform(2.2, 5.5))
-        holes = np.maximum(holes, np.clip(1.0 - np.hypot(yy - cy, xx - cx) / rad, 0, 1))
+    folds = _soft_folds(h, w, seed + 9)
     torn = _torn_edges(h, w, seed + 18) if aged else np.zeros((h, w), dtype=np.float32)
-    height = (
-        0.16 * mottling
-        + 0.05 * follicles
-        - 0.07 * crease
-        - 0.04 * seam
-        + 0.03 * stitch
-        - 0.18 * holes
-        - 0.10 * torn
-    )
-    base = (0.74, 0.60, 0.40) if aged else (0.80, 0.72, 0.55)
+    yy = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    xx = np.linspace(0, 1, w, dtype=np.float32)[None, :]
+    edge = np.clip(np.minimum(np.minimum(yy, 1 - yy), np.minimum(xx, 1 - xx)) / 0.11, 0, 1)
+    # Keep the heightfield smooth so raking light shows leather, not speckles.
+    height = gaussian_filter(0.018 * leather - 0.022 * folds - 0.020 * torn, sigma=4.6)
+    base = (0.74, 0.61, 0.40) if aged else (0.82, 0.74, 0.58)
     albedo = _rgb(h, w, base)
-    albedo *= (0.86 + 0.16 * mottling)[..., None]
-    albedo[..., 0] *= 0.94 + 0.08 * foxing
-    albedo[..., 1] *= 0.90 + 0.06 * foxing
-    # Foxing spots and water-tide rings.
-    fox = np.clip((foxing - 0.62) * 2.4, 0, 1)
-    albedo[..., 0] *= 1.0 - 0.10 * fox
-    albedo[..., 1] *= 1.0 - 0.16 * fox
-    albedo[..., 2] *= 1.0 - 0.22 * fox
-    albedo *= (1.0 - 0.18 * rings)[..., None]
-    albedo[follicles > 0.35] *= 0.62
-    albedo *= (1.0 - 0.12 * crease)[..., None]
-    albedo *= (1.0 - 0.10 * seam)[..., None]
-    # Worm holes with darkened oxidized rims.
-    rim = np.clip(holes * 1.6, 0, 1) * (1.0 - holes)
-    albedo *= (1.0 - 0.55 * holes)[..., None]
-    albedo[..., 0] *= 1.0 - 0.25 * rim
-    albedo[..., 1] *= 1.0 - 0.35 * rim
-    albedo *= (1.0 - 0.45 * torn)[..., None]
-    return Surface(name, np.clip(albedo, 0, 1), height.astype(np.float32), 0.62 + 0.22 * mottling, "paper")
+    albedo *= (0.89 + 0.14 * leather)[..., None]
+    albedo *= (0.95 + 0.07 * fine)[..., None]
+    albedo[..., 0] *= 0.95 + 0.07 * mottling
+    albedo[..., 1] *= 0.94 + 0.06 * mottling
+    # Warm amber / ochre / dark-brown edge darkening.
+    albedo[..., 0] *= 0.84 + 0.16 * edge
+    albedo[..., 1] *= 0.76 + 0.24 * edge
+    albedo[..., 2] *= 0.62 + 0.38 * edge
+    albedo *= (1.0 - 0.018 * follicles)[..., None]
+    albedo *= (1.0 - 0.09 * folds)[..., None]
+    albedo *= (1.0 - 0.30 * torn)[..., None]
+    return Surface(name, np.clip(albedo, 0, 1), height.astype(np.float32), 0.56 + 0.18 * leather, "paper")
 
 
 def _parchment(w: int, h: int, seed: int) -> Surface:
@@ -288,14 +274,11 @@ def _parchment(w: int, h: int, seed: int) -> Surface:
 
 def _qumran_scroll(w: int, h: int, seed: int) -> Surface:
     surf = _parchment_body(w, h, seed, "qumran-scroll", aged=True)
-    # Faint dry-point sirtut: horizontal ruling and a right-hand column guide.
+    # Very faint dry-point sirtut. No centre seam.
     spacing = max(16, h // 14)
     for y in range(spacing, h - 8, spacing):
-        surf.albedo[y : y + 1, :, :] *= 0.93
-        surf.height[y : y + 1, :] -= 0.012
-    guide = max(10, w // 12)
-    surf.albedo[:, w - guide : w - guide + 1, :] *= 0.94
-    surf.height[:, w - guide : w - guide + 1] -= 0.01
+        surf.albedo[y : y + 1, :, :] *= 0.982
+        surf.height[y : y + 1, :] -= 0.002
     # Warm ochre-tan cave staining.
     surf.albedo[..., 0] = np.clip(surf.albedo[..., 0] * 1.04, 0, 1)
     surf.albedo[..., 2] = np.clip(surf.albedo[..., 2] * 0.92, 0, 1)
@@ -339,11 +322,24 @@ def _wood(w: int, h: int, seed: int) -> Surface:
     grain = fbm(h, w, seed, octaves=5, scale=20)
     rings = 0.5 + 0.5 * np.sin(np.linspace(0, 28, w, dtype=np.float32) + 3 * grain[0])
     rings = np.broadcast_to(rings, (h, w))
-    height = 0.3 * grain + 0.12 * rings
-    albedo = _rgb(h, w, (0.42, 0.28, 0.16))
-    albedo *= (0.8 + 0.28 * grain)[..., None]
-    albedo[..., 0] *= 0.9 + 0.15 * rings
+    height = 0.22 * grain + 0.08 * rings
+    albedo = _rgb(h, w, (0.58, 0.42, 0.26))
+    albedo *= (0.86 + 0.20 * grain)[..., None]
+    albedo[..., 0] *= 0.92 + 0.12 * rings
     return Surface("wood", np.clip(albedo, 0, 1), height.astype(np.float32), 0.5 + 0.2 * grain, "wood")
+
+
+def _bone(w: int, h: int, seed: int) -> Surface:
+    """Pale oracle-bone / scapula: ivory body, faint vascular grain, readable carving."""
+    grain = fbm(h, w, seed, octaves=6, scale=18)
+    vessels = gaussian_filter(fbm(h, w, seed + 4, octaves=3, scale=26), sigma=1.4)
+    pits = fbm(h, w, seed + 7, octaves=3, scale=9)
+    height = gaussian_filter(0.10 * grain + 0.04 * vessels, sigma=1.6)
+    albedo = _rgb(h, w, (0.86, 0.80, 0.66))
+    albedo *= (0.92 + 0.10 * grain)[..., None]
+    albedo *= (1.0 - 0.06 * vessels)[..., None]
+    albedo[..., 2] *= 0.96 + 0.04 * pits
+    return Surface("bone", np.clip(albedo, 0, 1), height.astype(np.float32), 0.48 + 0.16 * grain, "stone")
 
 
 def _steatite(w: int, h: int, seed: int) -> Surface:

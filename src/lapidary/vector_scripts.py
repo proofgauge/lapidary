@@ -163,54 +163,64 @@ def oracle_tokens(text: str) -> list[str]:
     return tokens
 
 
+_TOKEN_TO_PHOENICIAN = {f"PH{i:02d}": chr(0x10900 + i) for i in range(22)}
+
+
+def paleo_unicode(text: str) -> str:
+    """Normalize Paleo-Hebrew input to Phoenician/Paleo-Hebrew Unicode letters."""
+    out: list[str] = []
+    for tok in paleo_tokens(text):
+        out.append(" " if tok == " " else _TOKEN_TO_PHOENICIAN[tok])
+    return "".join(out)
+
+
 def raster_paleo_hebrew(
     text: str,
     width: int,
     height: int,
     margin: float = 0.12,
 ) -> GlyphMask:
-    signs = _parse_svg_signs(GLYPH_DIR / "paleo_hebrew.svg")
-    lines = [ln for ln in text.splitlines() if ln.strip()]
+    """Render authentic Paleo-Hebrew with the bundled Phoenician face and a reed nib."""
+    from lapidary.fonts import pil_font
+    from lapidary.hebrew_hand import reed_pen
+
+    lines = [paleo_unicode(ln) for ln in text.splitlines() if ln.strip()]
     image = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(image)
     inner_h = int(height * (1 - 2 * margin))
     inner_w = int(width * (1 - 2 * margin))
-    size = max(16, int(inner_h / (max(len(lines), 1) * 1.45)))
+    size = max(18, int(inner_h / (max(len(lines), 1) * 1.35)))
+    font = pil_font("phoenician", size)
     for _ in range(16):
-        widest = 0
-        for line in lines:
-            tokens = paleo_tokens(line)
-            letters = sum(1 for tok in tokens if tok != " ")
-            spaces = sum(1 for tok in tokens if tok == " ")
-            widest = max(widest, size * letters + max(size // 3, 4) * spaces)
+        widest = max(font.getbbox(ln)[2] - font.getbbox(ln)[0] for ln in lines)
         if widest <= inner_w:
             break
-        size = max(12, int(size * 0.88))
-    line_gap = int(size * 1.4)
+        size = max(12, int(size * 0.9))
+        font = pil_font("phoenician", size)
+    line_gap = int(size * 1.35)
     block_h = line_gap * len(lines)
     y = (height - block_h) // 2
     right = int(width * (1 - margin))
     boxes: list[tuple[int, int, int, int]] = []
     glyph_boxes: list[tuple[int, int, int, int]] = []
     for line in lines:
-        tokens = [tok for tok in paleo_tokens(line) if tok != " "]
-        spaces = line.count(" ")
-        cell = size
-        run_w = cell * len(tokens) + max(size // 3, 4) * spaces
+        bbox = font.getbbox(line)
+        run_w = max(1, bbox[2] - bbox[0])
         x = right - run_w
+        draw.text((right, y), line, font=font, fill=255, direction="rtl", anchor="ra")
         cursor = right
-        # Logical order is RTL: first letter at the right.
-        seq = paleo_tokens(line)
-        for tok in seq:
-            if tok == " ":
+        for ch in line:
+            if ch.isspace():
                 cursor -= max(size // 3, 4)
                 continue
-            cursor -= cell
-            _stamp_svg_group(draw, signs[tok], cursor, y, cell)
-            glyph_boxes.append((cursor, y, cursor + cell, y + cell))
+            cb = font.getbbox(ch)
+            gw = max(1, cb[2] - cb[0])
+            cursor -= gw + max(1, size // 18)
+            glyph_boxes.append((cursor, y, cursor + gw, y + size))
         boxes.append((x, y, right, y + size))
         y += line_gap
-    mask = gaussian_filter(np.asarray(image, dtype=np.float32) / 255.0, sigma=0.4)
+    mask = reed_pen(np.asarray(image, dtype=np.float32) / 255.0, degrees=35.0)
+    mask = gaussian_filter(mask, sigma=0.35)
     return GlyphMask(
         mask=np.clip(mask, 0, 1),
         width=width,
@@ -226,7 +236,7 @@ def raster_oracle_bone(
     text: str,
     width: int,
     height: int,
-    margin: float = 0.10,
+    margin: float = 0.06,
 ) -> GlyphMask:
     """Top-to-bottom columns that start at the right margin."""
     signs = _parse_svg_signs(GLYPH_DIR / "oracle_bone.svg")
@@ -240,11 +250,17 @@ def raster_oracle_bone(
     draw = ImageDraw.Draw(image)
     longest = max(len(col) for col in columns)
     inner_h = int(height * (1 - 2 * margin))
-    cell = max(16, int(inner_h / (longest * 1.15)))
-    col_w = int(cell * 1.2)
-    block_h = int(cell * 1.12) * longest
+    inner_w = int(width * (1 - 2 * margin))
+    cell = max(22, int(inner_h / (longest * 1.08)))
+    col_w = int(cell * 1.22)
+    while cell > 18 and (col_w * len(columns) > inner_w or int(cell * 1.08) * longest > inner_h):
+        cell -= 1
+        col_w = int(cell * 1.22)
+    block_h = int(cell * 1.10) * longest
+    block_w = col_w * len(columns)
     y0 = (height - block_h) // 2
-    right = int(width * (1 - margin))
+    # Keep column order right-to-left, but centre the block on the plate.
+    right = (width + block_w) // 2
     boxes: list[tuple[int, int, int, int]] = []
     glyph_boxes: list[tuple[int, int, int, int]] = []
     for col_index, column in enumerate(columns):
@@ -253,11 +269,11 @@ def raster_oracle_bone(
         for row, tok in enumerate(column):
             if tok not in signs:
                 raise ValueError(f"Unknown oracle-bone sign {tok}")
-            y = y0 + row * int(cell * 1.12)
-            _stamp_svg_group(draw, signs[tok], x, y, cell)
+            y = y0 + row * int(cell * 1.10)
+            _stamp_svg_group(draw, signs[tok], x, y, cell, stroke=max(2, cell // 16))
             glyph_boxes.append((x, y, x + cell, y + cell))
         boxes.append((x, y0, x + col_w, y0 + block_h))
-    mask = gaussian_filter(np.asarray(image, dtype=np.float32) / 255.0, sigma=0.4)
+    mask = gaussian_filter(np.asarray(image, dtype=np.float32) / 255.0, sigma=0.35)
     return GlyphMask(
         mask=np.clip(mask, 0, 1),
         width=width,

@@ -415,6 +415,30 @@ def raster_vertical(
     )
 
 
+_OGHAM_GROUPS = {
+    "ᚁ": ("right", 1),
+    "ᚂ": ("right", 2),
+    "ᚃ": ("right", 3),
+    "ᚄ": ("right", 4),
+    "ᚅ": ("right", 5),
+    "ᚆ": ("left", 1),
+    "ᚇ": ("left", 2),
+    "ᚈ": ("left", 3),
+    "ᚉ": ("left", 4),
+    "ᚊ": ("left", 5),
+    "ᚋ": ("across", 1),
+    "ᚌ": ("across", 2),
+    "ᚍ": ("across", 3),
+    "ᚎ": ("across", 4),
+    "ᚏ": ("across", 5),
+    "ᚐ": ("notch", 1),
+    "ᚑ": ("notch", 2),
+    "ᚒ": ("notch", 3),
+    "ᚓ": ("notch", 4),
+    "ᚔ": ("notch", 5),
+}
+
+
 def raster_ogham_stem(
     text: str,
     width: int,
@@ -423,30 +447,61 @@ def raster_ogham_stem(
 ) -> GlyphMask:
     """Draw Ogham on a vertical stem, reading upward as on a standing stone."""
     cleaned = "".join(ch for ch in text if not ch.isspace())
-    assert_text_covered(cleaned, preferred)
-    # Render the stem horizontally, then rotate so the first letter sits at the bottom.
-    line = raster_lines(cleaned, height, width, preferred, direction="ltr", margin=0.08)
-    rotated = np.rot90(line.mask, k=1)
-    image = Image.fromarray(np.clip(rotated * 255, 0, 255).astype(np.uint8), mode="L")
-    fitted = Image.new("L", (width, height), 0)
-    scale = min(width / image.size[0], height / image.size[1]) * 0.92
-    resized = image.resize(
-        (max(2, int(image.size[0] * scale)), max(2, int(image.size[1] * scale))),
-        Image.Resampling.BICUBIC,
-    )
-    fitted.paste(resized, ((width - resized.size[0]) // 2, (height - resized.size[1]) // 2))
-    mask = np.asarray(fitted, dtype=np.float32) / 255.0
-    ink = mask > 0.2
+    if preferred:
+        assert_text_covered(cleaned, preferred)
+    letters = [ch for ch in cleaned if ch in _OGHAM_GROUPS or ch in {"᚛", "᚜"}]
+    if not letters:
+        raise ValueError("Ogham text is empty")
+    image = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(image)
+    margin = int(height * 0.07)
+    stem_top = margin
+    stem_bot = height - margin
+    cx = width // 2
+    stroke = max(3, min(width, height) // 70)
+    reach = max(16, min(width, height) // 9)
+    draw.line((cx, stem_top, cx, stem_bot), fill=255, width=stroke)
+    usable = stem_bot - stem_top - stroke * 4
+    slot = usable / max(len(letters), 1)
     glyph_boxes: list[tuple[int, int, int, int]] = []
+    # Read upward: the first letter sits at the bottom of the stem.
+    for i, ch in enumerate(letters):
+        y = int(stem_bot - stroke * 2 - (i + 0.5) * slot)
+        if ch in {"᚛", "᚜"}:
+            # Feather marks open away from the text block.
+            tip = -1 if ch == "᚛" else 1
+            draw.line((cx, y, cx - reach, y + tip * reach // 2), fill=255, width=stroke)
+            draw.line((cx, y, cx + reach, y + tip * reach // 2), fill=255, width=stroke)
+            draw.line((cx, y, cx - reach // 2, y + tip * reach), fill=255, width=stroke)
+            draw.line((cx, y, cx + reach // 2, y + tip * reach), fill=255, width=stroke)
+        else:
+            side, count = _OGHAM_GROUPS[ch]
+            span = max(stroke * 2, int(slot * 0.62))
+            start = y + span // 2
+            gap = max(stroke + 1, span // max(count, 1))
+            for k in range(count):
+                yy = start - k * gap
+                if side == "right":
+                    draw.line((cx, yy, cx + reach, yy), fill=255, width=stroke)
+                elif side == "left":
+                    draw.line((cx - reach, yy, cx, yy), fill=255, width=stroke)
+                elif side == "across":
+                    draw.line((cx - reach, yy, cx + reach, yy), fill=255, width=stroke)
+                else:
+                    draw.line((cx - stroke, yy, cx + stroke, yy), fill=255, width=stroke + 1)
+        glyph_boxes.append((cx - reach, y - int(slot // 2), cx + reach, y + int(slot // 2)))
+    mask = np.asarray(image, dtype=np.float32) / 255.0
+    mask = gaussian_filter(mask, sigma=0.35)
+    ink = mask > 0.2
+    boxes: list[tuple[int, int, int, int]] = []
     if ink.any():
         ys, xs = np.where(ink)
-        # Ogham reads upward: record a single stem box from the bottom start.
-        glyph_boxes.append((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+        boxes.append((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
     return GlyphMask(
         mask=np.clip(mask, 0, 1),
         width=width,
         height=height,
-        baseline_boxes=glyph_boxes,
+        baseline_boxes=boxes,
         direction="vertical",
         glyph_boxes=glyph_boxes,
         align="center",
@@ -793,15 +848,17 @@ def _stamp_svg_group(
     x: int,
     y: int,
     cell: int,
+    stroke: int | None = None,
 ) -> None:
     # Map the 100x100 design cell used by the bundled SVG groups into the target cell.
     scale = cell / 100.0
+    width = stroke if stroke is not None else max(2, cell // 18)
     for d in paths:
         points = _flatten_path(d)
         if len(points) < 2:
             continue
         mapped = [(x + px * scale, y + py * scale) for px, py in points]
-        draw.line(mapped, fill=255, width=max(2, cell // 18))
+        draw.line(mapped, fill=255, width=width)
 
 
 _TOKEN = re.compile(r"[MmLlHhVvCcQqAaZz]|-?\d*\.?\d+(?:e[-+]?\d+)?")

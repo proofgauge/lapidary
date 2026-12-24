@@ -41,6 +41,7 @@ SURFACES = {
     "parchment",
     "notebook",
     "wood",
+    "bone",
     "steatite",
     "granodiorite",
     "basalt",
@@ -271,6 +272,8 @@ def build_layout(request: RenderRequest, text: str, info, preset, direction: str
     already_thick = request.cartouche or layout in {"spiral", "cartouche"} or request.layout == "spiral"
     if not already_thick and (info.font_key in {"egyptian", "phaistos"} or info.id in {"greek", "latin"}):
         mask = embolden_mask(mask, radius=1)
+    if info.id in {"old_persian", "geez"}:
+        mask = embolden_mask(mask, radius=1)
     return mask, gaps, glyph
 
 
@@ -391,9 +394,9 @@ def render_still(request: RenderRequest) -> RenderResult:
 
 def _carbon_flake(mask: np.ndarray, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed + 41)
-    flake = rng.random(mask.shape) > 0.992
-    pooled = np.clip(mask * (1.05 + 0.12 * (mask > 0.55)), 0, 1)
-    pooled[flake & (mask > 0.25)] *= 0.35
+    flake = rng.random(mask.shape) > 0.997
+    pooled = np.clip(mask * (1.02 + 0.06 * (mask > 0.55)), 0, 1)
+    pooled[flake & (mask > 0.45)] *= 0.72
     return pooled.astype(np.float32)
 
 
