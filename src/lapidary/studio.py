@@ -47,7 +47,9 @@ _PAGE = """<!DOCTYPE html>
   <label>Script <select name="script" id="script"></select></label>
   <label>Surface
     <select name="surface">
-      <option>qumran-scroll</option><option>parchment</option><option>papyrus</option>
+      <option>qumran-scroll</option>
+      <option value="qumran-scroll-crop">qumran-scroll-crop (interior view)</option>
+      <option>parchment</option><option>papyrus</option>
       <option>limestone</option><option>clay</option><option>bronze</option>
       <option>marble</option><option>sandstone</option>
     </select>
