@@ -172,3 +172,31 @@ def test_unclear_letter_keeps_its_base_with_intervening_accents(raw):
     xml = ET.fromstring(epidoc_xml(result, request))
     assert xml.findtext(".//t:unclear", namespaces=TEI) == "Α"
     assert xml.findtext(".//t:editorialDecl/t:p/t:seg", namespaces=TEI) == raw
+
+
+@pytest.mark.parametrize("continua", [False, True])
+def test_explicit_latin_leiden_recognizes_canonical_dot_below(continua):
+    results = []
+    for raw in ("Ạ", "A\u0323"):
+        request = RenderRequest(
+            script="latin", text=raw, leiden=True, scriptio_continua=continua,
+            width=260, height=160, seed=5,
+        )
+        result = render_still(request)
+        assert result.leiden == raw and result.leiden_edition is not None
+        assert [(seg.kind, seg.text) for seg in result.leiden_edition.segments] == [("unclear", "A")]
+        assert result.text == "A"
+        document = ET.fromstring(epidoc_xml(result, request))
+        assert document.findtext(".//t:unclear", namespaces=TEI) == "A"
+        assert document.findtext(".//t:editorialDecl/t:p/t:seg", namespaces=TEI) == raw
+        results.append(result)
+    np.testing.assert_array_equal(results[0].mask, results[1].mask)
+
+
+@pytest.mark.parametrize("continua", [False, True])
+def test_precomposed_transcription_letter_stays_plain_without_explicit_leiden(continua):
+    raw = "Ṣ"
+    request = RenderRequest(script="latin", text=raw, scriptio_continua=continua, width=260, height=160)
+    result = render_still(request)
+    assert result.text == raw and result.leiden_edition is None and not result.leiden
+    assert parse_leiden(raw).segments[0].kind == "plain"
