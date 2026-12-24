@@ -17,11 +17,14 @@ from lapidary.perspective import save_rgb
 from lapidary.pipeline import RenderRequest, render_still
 from lapidary.printexport import save_print_png, write_svg
 from lapidary.proof import write_proofs
+from lapidary.reader import read_image, write_read_outputs
 from lapidary.rti import write_rti
 from lapidary.rti_html import write_rti_html
 from lapidary.shapes import build_shape
+from lapidary.speak import speak
 from lapidary.transliterate import transliterate
 from lapidary.video import ALLOWED_FPS, render_video
+from lapidary.vision import transcribe_inscription
 
 SHAPES = ["plaque", "disc", "phaistos-disc", "cylinder-seal", "cushion-tablet", "obelisk"]
 
@@ -219,6 +222,50 @@ def build_parser() -> argparse.ArgumentParser:
     export_3d.add_argument("--mesh-cols", type=int, default=96)
     export_3d.add_argument("--mesh-rows", type=int, default=72)
 
+    reader = sub.add_parser("read", help="Read an inscription image offline, or with an optional vision model")
+    reader.add_argument("--in", dest="source", required=True, help="Inscription image")
+    reader.add_argument("--script", default="auto", help="Script id, or auto")
+    reader.add_argument(
+        "--direction",
+        choices=["auto", "ltr", "rtl", "vertical", "boustrophedon"],
+        default="auto",
+    )
+    reader.add_argument("--out-json", help="Write the reading as JSON")
+    reader.add_argument("--out-overlay", help="Write an annotated overlay PNG")
+    reader.add_argument("--speak", help="Also synthesize a WAV of the reading")
+    reader.add_argument("--reverb", choices=["none", "temple", "cave"], default="none")
+    reader.add_argument(
+        "--tts-provider",
+        choices=["offline", "espeak", "openai", "openai-compatible"],
+        default="offline",
+    )
+    reader.add_argument("--tts-voice")
+    reader.add_argument("--tts-model")
+    reader.add_argument("--tts-base-url")
+    reader.add_argument("--vision-provider", choices=["openai", "anthropic", "gemini", "openai-compatible"])
+    reader.add_argument("--vision-model")
+    reader.add_argument("--vision-base-url")
+    reader.add_argument("--target-lang", default="en", help="Modern translation language for the vision backend")
+    reader.add_argument("--json", action="store_true", help="Print the reading as JSON")
+
+    speaker = sub.add_parser("speak", help="Speak a reconstructed ancient pronunciation")
+    speaker.add_argument("--script", required=True)
+    speaker.add_argument("--text")
+    speaker.add_argument("--preset")
+    speaker.add_argument("--transliterate", action="store_true", help="Convert Latin, Romaji, or kana before speaking")
+    speaker.add_argument("--out", help="Output 16-bit PCM WAV")
+    speaker.add_argument(
+        "--tts-provider",
+        choices=["offline", "espeak", "openai", "openai-compatible"],
+        default="offline",
+    )
+    speaker.add_argument("--tts-voice")
+    speaker.add_argument("--tts-model")
+    speaker.add_argument("--tts-base-url")
+    speaker.add_argument("--reverb", choices=["none", "temple", "cave"], default="none")
+    speaker.add_argument("--rate", type=float, default=1.0, help="Speech rate from 0.6 to 1.4")
+    speaker.add_argument("--json", action="store_true")
+
     return parser
 
 
@@ -311,6 +358,75 @@ def main(argv: list[str] | None = None) -> int:
             if args.html:
                 print(write_rti_html(req, args.html))
             return 0
+        if args.command == "read":
+            result, rgb, enhanced = read_image(args.source, script=args.script, direction=args.direction)
+            if args.vision_provider:
+                vision = transcribe_inscription(
+                    enhanced,
+                    provider=args.vision_provider,
+                    model=args.vision_model,
+                    base_url=args.vision_base_url,
+                    target_lang=args.target_lang,
+                    script_hint=args.script,
+                )
+                result.mode = "vision"
+                result.vision = vision
+                if vision.get("transcription"):
+                    result.unicode = vision["transcription"]
+                if vision.get("transliteration"):
+                    result.transliteration = vision["transliteration"]
+                if vision.get("notes"):
+                    result.notes = vision["notes"]
+            write_read_outputs(result, rgb, out_json=args.out_json, out_overlay=args.out_overlay)
+            if args.speak:
+                spoken = speak(
+                    result.script,
+                    text=result.unicode,
+                    out=args.speak,
+                    tts_provider=args.tts_provider,
+                    tts_voice=args.tts_voice,
+                    tts_model=args.tts_model,
+                    tts_base_url=args.tts_base_url,
+                    reverb=args.reverb,
+                )
+                if spoken.pronunciation_status == "undeciphered":
+                    print(spoken.notes)
+                elif spoken.wav:
+                    print(spoken.wav)
+            if args.json or not args.out_json:
+                print(result.to_json() if args.json else result.unicode)
+                if not args.json:
+                    print(result.transliteration)
+                    print(f"{result.script}  confidence={result.confidence:.3f}  direction={result.direction}")
+            return 0
+        if args.command == "speak":
+            if not args.text and not args.preset:
+                parser.error("speak needs --text or --preset")
+            if not 0.6 <= args.rate <= 1.4:
+                parser.error("speak --rate must be between 0.6 and 1.4")
+            spoken = speak(
+                args.script,
+                text=args.text,
+                preset=args.preset,
+                do_transliterate=args.transliterate,
+                out=args.out,
+                tts_provider=args.tts_provider,
+                tts_voice=args.tts_voice,
+                tts_model=args.tts_model,
+                tts_base_url=args.tts_base_url,
+                reverb=args.reverb,
+                rate=args.rate,
+            )
+            if args.json:
+                print(spoken.to_json())
+            else:
+                print(spoken.pronunciation_status)
+                print(spoken.notes)
+                if spoken.ipa:
+                    print(spoken.ipa)
+                if spoken.wav:
+                    print(spoken.wav)
+            return 2 if spoken.pronunciation_status == "undeciphered" else 0
         if args.command == "analyze":
             if not args.out_enhanced and not args.out_svg and not args.out_json:
                 parser.error("analyze needs --out-enhanced, --out-svg, and/or --out-json")

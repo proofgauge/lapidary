@@ -886,6 +886,41 @@ def transliterate(script: str, text: str, decorative_cipher: bool = False) -> Tr
     return result
 
 
+def _invert_table(table: dict[str, str]) -> dict[str, str]:
+    """Prefer the shortest Latin key when several keys share one glyph."""
+    inverted: dict[str, str] = {}
+    for key, glyph in table.items():
+        if len(glyph) != 1:
+            continue
+        previous = inverted.get(glyph)
+        if previous is None or len(key) < len(previous):
+            inverted[glyph] = key
+    return inverted
+
+
+_GREEK_REVERSE = {
+    "Α": "a", "Β": "b", "Γ": "g", "Δ": "d", "Ε": "e", "Ζ": "z", "Η": "ē", "Θ": "th",
+    "Ι": "i", "Κ": "k", "Λ": "l", "Μ": "m", "Ν": "n", "Ξ": "x", "Ο": "o", "Π": "p",
+    "Ρ": "r", "Σ": "s", "Τ": "t", "Υ": "y", "Φ": "ph", "Χ": "ch", "Ψ": "ps", "Ω": "ō",
+    "α": "a", "β": "b", "γ": "g", "δ": "d", "ε": "e", "ζ": "z", "η": "ē", "θ": "th",
+    "ι": "i", "κ": "k", "λ": "l", "μ": "m", "ν": "n", "ξ": "x", "ο": "o", "π": "p",
+    "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "y", "φ": "ph", "χ": "ch", "ψ": "ps", "ω": "ō",
+}
+
+_EGYPTIAN_REVERSE = {glyph: key for key, glyph in _EGYPTIAN.items() if len(glyph) == 1}
+_EGYPTIAN_REVERSE.update(
+    {
+        "𓋹": "ꜥnḫ",
+        "𓍑": "wḏꜣ",
+        "𓋴": "snb",
+        "𓄤": "nfr",
+        "𓌷": "mꜣꜥ",
+        "𓏏": "t",
+        "𓁦": "",
+    }
+)
+
+
 def reverse_phonetic(script: str, glyphs: str) -> str:
     """Map glyphs back to the phonetic keys used by the transliterator, where unique."""
     tables: dict[str, dict[str, str]] = {
@@ -894,22 +929,63 @@ def reverse_phonetic(script: str, glyphs: str) -> str:
             "ᚺ": "h", "ᚾ": "n", "ᛁ": "i", "ᛃ": "j", "ᛇ": "ï", "ᛈ": "p", "ᛉ": "z", "ᛊ": "s",
             "ᛏ": "t", "ᛒ": "b", "ᛖ": "e", "ᛗ": "m", "ᛚ": "l", "ᛜ": "ng", "ᛞ": "d", "ᛟ": "o",
         },
-        "phoenician": {v: k for k, v in _PHOENICIAN.items() if len(k) == 1},
-        "ugaritic": {v: k for k, v in _UGARITIC.items() if len(k) == 1},
-        "gothic": {v: k for k, v in _GOTHIC.items() if len(k) == 1},
-        "old_italic": {v: k for k, v in _OLD_ITALIC.items() if len(k) == 1},
-        "ogham": {v: k for k, v in _OGHAM.items() if len(k) == 1},
-        "latin": {chr(c): chr(c).lower() for c in range(ord("A"), ord("Z") + 1)} | {"V": "u"},
+        "phoenician": _invert_table(_PHOENICIAN),
+        "aramaic": _invert_table(_ARAMAIC),
+        "ugaritic": _invert_table(_UGARITIC),
+        "gothic": _invert_table(_GOTHIC),
+        "old_italic": _invert_table(_OLD_ITALIC),
+        "ogham": _invert_table(_OGHAM),
+        "coptic": _invert_table(_COPTIC),
+        "lycian": _invert_table(_LYCIAN),
+        "avestan": _invert_table(_AVESTAN),
+        "latin": {chr(c): chr(c).lower() for c in range(ord("A"), ord("Z") + 1)}
+        | {chr(c): chr(c) for c in range(ord("a"), ord("z") + 1)}
+        | {"V": "u", "v": "u"},
+        "greek": dict(_GREEK_REVERSE),
+        "egyptian": dict(_EGYPTIAN_REVERSE),
     }
     table = tables.get(script)
     if table is None:
-        raise ValueError(f"No reverse phonetic map for {script}")
+        # Unknown scripts still return a readable fallback rather than failing the reader.
+        return glyphs
+    if script == "egyptian":
+        parts: list[str] = []
+        for ch in glyphs:
+            if ch == "\n":
+                parts.append("\n")
+                continue
+            if ch.isspace():
+                parts.append(" ")
+                continue
+            reading = table.get(ch)
+            if reading is None:
+                folded = unicodedata.normalize("NFD", ch)
+                base = "".join(part for part in folded if unicodedata.category(part) != "Mn")
+                reading = table.get(base, "?")
+            if reading:
+                parts.append(reading)
+        text = ""
+        for part in parts:
+            if part in {"\n", " "}:
+                text = text.rstrip() + part
+            else:
+                if text and text[-1] not in {"\n", " "}:
+                    text += " "
+                text += part
+        return text.strip()
     out: list[str] = []
     for ch in glyphs:
         if ch.isspace():
-            out.append(" ")
-        elif ch in table:
+            out.append(ch)
+            continue
+        folded = unicodedata.normalize("NFD", ch)
+        base = "".join(part for part in folded if unicodedata.category(part) != "Mn")
+        if ch in table:
             out.append(table[ch])
+        elif base in table:
+            out.append(table[base])
+        elif script == "greek" and base.upper() in table:
+            out.append(table[base.upper()])
         else:
             out.append("?")
     return "".join(out)

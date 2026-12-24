@@ -89,6 +89,30 @@ lapidary rti --script latin --preset spqr --html rti-viewer.html
 # Photo analysis: enhancement, vector tracing, and JSON metadata
 lapidary analyze --in inscription.jpg --out-enhanced enhanced.png --out-svg tracing.svg --out-json tracing.json
 
+# Offline inscription reader: Unicode, reverse transliteration, confidence, overlay
+lapidary read --in blessing.png --script egyptian --out-json reading.json --out-overlay reading.png
+lapidary read --in spqr.png --script auto --direction auto --out-overlay spqr-read.png
+
+# Optional vision model for a worn photograph. Keys come from the environment.
+# OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or LAPIDARY_VISION_API_KEY
+lapidary read --in worn.jpg --vision-provider openai --target-lang ja --out-json worn.json
+lapidary read --in worn.jpg --vision-provider openai-compatible \
+  --vision-base-url http://127.0.0.1:8000/v1 --vision-model local-vision --target-lang en
+
+# Reconstructed pronunciation. Offline WAV works without espeak; the formant fallback is built in.
+lapidary speak --script egyptian --preset ankh-wedja-seneb --out blessing.wav --reverb temple
+lapidary speak --script latin --text "SPQR" --out spqr.wav --json
+lapidary speak --script greek --preset gnothi-seauton --rate 0.85 --out delphi.wav
+lapidary speak --script linear_a --preset ht13 --json
+
+# Plug in OpenAI TTS, Kokoro, or any local OpenAI-compatible /v1/audio/speech server
+lapidary speak --script egyptian --text "ankh wedja seneb" --tts-provider openai --tts-voice alloy --out egyptian.wav
+lapidary speak --script latin --preset spqr --tts-provider openai-compatible \
+  --tts-base-url http://127.0.0.1:8880/v1 --tts-model kokoro --tts-voice af_heart --out spqr-kokoro.wav
+
+# One command: read the stone, then hear the conventional pronunciation
+lapidary read --in blessing.png --script egyptian --speak blessing.wav --reverb temple --out-overlay blessing-read.png
+
 # Polychromy and physical weathering
 lapidary render --script latin --preset spqr --pigment cinnabar --pigment-wear 0.35 \
   --cracks 0.3 --chips 0.25 --lichen 0.2 --water-streaks 0.4 --out painted.png
@@ -171,6 +195,8 @@ print(result.transliteration, result.gloss_en, result.gloss_ja)
 lapidary proof --out-dir proofs --v2
 lapidary proof --out-dir proofs --v3
 lapidary proof --out-dir proofs --v4
+lapidary read --in proofs/spqr.png --script latin --out-overlay proofs/spqr-read.png
+lapidary speak --script egyptian --text "ankh wedja seneb" --reverb temple --out proofs/ankh.wav
 
 ruff check src tests
 pytest
