@@ -220,6 +220,24 @@ Use `source_description` for a human-readable provenance label. EpiDoc and
 SVG exports take provenance from the rendered result rather than a later request.
 This does not authenticate real-source readings or validate restoration claims.
 
+### Leiden input and display editions
+
+For Greek uncial and Greek/Latin scriptio continua, Leiden markup is parsed before
+display normalization so supplied, erased, corrected, abbreviation, lost and unclear
+segments survive. The original input is kept in `RenderResult.leiden`; the typed
+`leiden_edition` contains the original input, the normalized/converted rendering
+segments and a human-readable display label. EpiDoc exports those segment contents
+and retains the original input in a separate editorial note. Drawing SVG uses the
+same display edition. A generated transliteration is not a scholarly reading,
+and the display label is not a lossless interchange format for editorial markup.
+
+This protects the listed normalization paths and the segment-based transliteration
+path; it is not a full Leiden parser, a reconstruction of missing characters, or a
+claim that the marked rendering reproduces specialist uncial handwriting.
+Other scripts' whole-string normalization (including Hebrew word-final forms and
+scriptio continua) is not generalized here; nested markings and unbracketed inline
+ellipsis parsing also remain outside this change.
+
 ## Library
 
 ```python
