@@ -99,7 +99,7 @@ lapidary read --in blessing.png --script egyptian --out-json reading.json --out-
 lapidary read --in spqr.png --script auto --direction auto --out-overlay spqr-read.png
 
 # Optional vision model for a worn photograph. Keys come from the environment.
-# OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or LAPIDARY_VISION_API_KEY
+# Official endpoints: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or LAPIDARY_VISION_API_KEY
 lapidary read --in worn.jpg --vision-provider openai --target-lang ja --out-json worn.json
 lapidary read --in worn.jpg --vision-provider openai-compatible \
   --vision-base-url http://127.0.0.1:8000/v1 --vision-model local-vision --target-lang en
@@ -201,6 +201,22 @@ By default, `lapidary read` processes the image on your computer. If you explici
 `--vision-provider`, Lapidary also sends the enhanced inscription image to the configured
 endpoint (including a local server if you configured one). Only use images you are allowed
 to send there; a hosted provider may charge for the call.
+
+**Vision endpoint and credential safety:** `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and
+`GEMINI_API_KEY` are usable only for their corresponding official HTTPS origins
+(`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, port 443).
+For an OpenAI-compatible provider or a URL outside the corresponding official HTTPS origin, set an explicit
+`LAPIDARY_VISION_API_KEY` issued for that endpoint; vendor environment keys are not
+reused there. The compatible provider requires an explicit base URL. A local service
+may use loopback HTTP (`localhost`, `127.0.0.1` or `[::1]`); other endpoints require
+HTTPS. Local requests bypass proxies. Use only a trusted local service and endpoint.
+
+URL user information, query strings and fragments are not accepted. Redirects are refused,
+and HTTP/network errors omit the request URL and provider response body. Gemini
+uses the `x-goog-api-key` request header, not a URL parameter (see the
+[Google API reference](https://ai.google.dev/api)); provide a model ID, not a URL
+or path. Existing custom-endpoint users must provide a dedicated key and use the
+final endpoint directly instead of a redirecting URL.
 
 The JSON report keeps the offline reading at the top level (`mode: "offline"`).
 `unicode`, `transliteration`, `script`, `direction`, `notes`, `confidence`, and `glyphs`
