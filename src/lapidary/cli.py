@@ -35,7 +35,7 @@ def _add_render_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--text", help="Override inscription text")
     parser.add_argument(
         "--surface",
-        help="sandstone, clay, parchment, notebook, granodiorite, rubbing, squeeze, drawing, ...",
+        help="sandstone, clay, parchment, qumran-scroll-crop (interior view), rubbing, squeeze, drawing, ...",
     )
     parser.add_argument("--technique", choices=["carve", "impress", "stamp", "ink"])
     parser.add_argument("--width", type=int, default=960)
